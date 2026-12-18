@@ -121,6 +121,9 @@ Two crates:
   region.
 - The columns of a list are dropped from the right when the terminal is too narrow (`ui/list.rs`): what matters
   most comes first, and the widths are those of real IDs, not of the demo's.
+- The tokio workers have 8 MiB of stack (`main.rs`): unoptimised, a request through the SDK needs about 2 MiB, most
+  of it for `AwsBackend::list`, where every arm of the match takes room of its own. The demo makes no SDK calls, so
+  only a real account shows an overflow.
 - Where an item's logs are and where a shell into it goes travel with the item (`Item::logs`, `Item::shell`).
 - Times in cells are `Cell::time`; the UI shows them as ages relative to `App::now`, so snapshots use a fixed clock.
 

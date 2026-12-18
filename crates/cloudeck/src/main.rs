@@ -128,13 +128,19 @@ fn main() -> Result<()> {
         tails: Default::default(),
     };
 
-    tokio::runtime::Runtime::new()?.block_on(async {
-        // Ctrl+C reaches cloudeck as a key; as a signal it only comes while a program like `aws sso login` has the
-        // terminal, and then it is meant for that program alone
-        tokio::spawn(async { while tokio::signal::ctrl_c().await.is_ok() {} });
-        let mut tui = Tui::start()?;
-        let result = runtime.run(app, &mut tui).await;
-        tui.stop()?;
-        result
-    })
+    // In a debug build a request through the AWS SDK needs about 2 MiB of stack, all a tokio worker thread has by
+    // default; 8 MiB is what the main thread gets.
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .thread_stack_size(8 << 20)
+        .build()?
+        .block_on(async {
+            // Ctrl+C reaches cloudeck as a key; as a signal it only comes while a program like `aws sso login` has the
+            // terminal, and then it is meant for that program alone
+            tokio::spawn(async { while tokio::signal::ctrl_c().await.is_ok() {} });
+            let mut tui = Tui::start()?;
+            let result = runtime.run(app, &mut tui).await;
+            tui.stop()?;
+            result
+        })
 }
