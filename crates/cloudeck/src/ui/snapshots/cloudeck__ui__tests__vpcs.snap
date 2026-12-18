@@ -1,0 +1,22 @@
+---
+source: crates/cloudeck/src/ui/tests.rs
+expression: "draw(&mut list(\"vpc\"))"
+---
+" ◆ cloudeck   acme-prod  ·  eu-central-1 Frankfurt  ·  1111-2222-3333                                 PROTECTED   DEMO  "
+" Services › VPCs                                                                                                        "
+"╭ Services ──────────────────────╮╭ VPCs 2 ────────────────────────────────────────────────────────────────────────────╮"
+"│   S3 Buckets                 3 ││ NAME                 ID                     CIDR                STATE      DEFAULT │"
+"│   EC2 Volumes                5 ││ shop                 vpc-0d3m00000000001    172.31.0.0/16       available  yes     │"
+"│   EC2 Snapshots              5 ││ intranet             vpc-0d3m00000000002    10.20.0.0/16        available  no      │"
+"│   RDS Databases              2 ││                                                                                    │"
+"│   DynamoDB Tables            3 ││                                                                                    │"
+"│   Backup Vaults              2 ││                                                                                    │"
+"│   Backup Jobs                4 ││                                                                                    │"
+"│ NETWORK                        ││                                                                                    │"
+"│   ELB Load Balancers         2 ││                                                                                    │"
+"│   CloudFront Distributions   2 ││                                                                                    │"
+"│   Route 53 Hosted Zones      2 ││                                                                                    │"
+"│ VPC                            ││                                                                                    │"
+"│ › VPCs                       2 ││                                                                                    │"
+"╰────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────────────╯"
+" enter open  d details  a actions  t route tables  s security groups  i instances  space mark  C CLI  / filter  o sort  "

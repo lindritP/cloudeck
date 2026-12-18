@@ -1,0 +1,14 @@
+---
+source: crates/cloudeck/src/ui/tests.rs
+expression: "draw_sized(&mut list(\"peering\"), 150, 10)"
+---
+" ◆ cloudeck   acme-prod  ·  eu-central-1 Frankfurt  ·  1111-2222-3333                                                               PROTECTED   DEMO  "
+" Services › VPC Peering Connections                                                                                                                   "
+"╭ Services ──────────────────────╮╭ VPC Peering Connections 1 ───────────────────────────────────────────────────────────────────────────────────────╮"
+"│   VPC Route Tables           4 ││ NAME                     STATUS              REQUESTER              ACCEPTER               ID                    │"
+"│   VPC Internet Gateways      2 ││ shop-intranet            active              vpc-0d3m00000000001    vpc-0d3m00000000002    pcx-0d3m0000000000001 │"
+"│   VPC NAT Gateways           1 ││                                                                                                                  │"
+"│   VPC Endpoints              3 ││                                                                                                                  │"
+"│ › VPC Peering Connections    1 ││                                                                                                                  │"
+"╰────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
+" d details  a actions  space mark  C CLI  / filter  o sort  esc back                                                                                  "

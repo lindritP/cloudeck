@@ -19,7 +19,8 @@ describes what works for users.
 CloudFront to EC2, S3, Lambda, CloudWatch Logs with Live Tail, ECR, SSM, IAM, RDS, ECS, Route 53, AWS Backup and
 Cost Explorer (cached on disk: every request costs 1 cent), tags across services (`:tag Key=value`, costs per tag with
 `$`), compare two resources (`space` marks, `=` compares). Released through GitHub releases and a Homebrew tap in this
-repository (`Formula/`, written by the release workflow); not on crates.io.
+repository (`Formula/`, written by the release workflow); not on crates.io. 1.2, not released yet, adds the AWS CLI
+commands (`C`), VPC and the rest of EC2 (snapshots, AMIs, launch templates, key pairs).
 
 ## Working with the owner
 
@@ -86,13 +87,16 @@ Two crates:
 1. `resource.rs`: a `Kind` variant, a `Scope` variant if it lives below another resource, `Action` variants.
 2. `catalog.rs`: a `KindInfo` (service, title, aliases, columns, `top_level`, `refresh_secs`, `enter`, `paid`) and
    its actions in `actions()` (with `Risk` for anything that changes AWS); an action that opens another list says
-   which in `list_of()`.
+   which in `list_of()`. A top-level kind also needs its place in the side bar (`GROUPS` in `app/views.rs`) and, to
+   be reached from a tag, its ARN in `tags::locate`.
 3. `cli.rs`: the AWS CLI commands in `list()`, `resource()` and `action()`; tests there ask for one for every list
    and every action that reaches AWS.
 4. `services/<service>.rs`: list (one page, `Page.next` for the token), describe, act. Errors go through
    `errors::Errors::sdk`. Add the SDK crate to both `Cargo.toml` files.
 5. `backend/aws.rs` and `backend/demo.rs`: dispatch, and made-up data for the demo; the test
-   `every_list_of_the_catalogue_has_items_and_matching_columns` checks every top-level kind.
+   `every_list_of_the_catalogue_has_items_and_matching_columns` checks every top-level kind. Where the items and
+   details are functions over the SDK's types (`services/vpc.rs`), the demo builds those types
+   (`backend/demo/ec2.rs`) and shows them with the same code.
 6. Tests: app behaviour in `app/tests.rs`, a snapshot in `ui/tests.rs`. `python3 scripts/check-cli.py` gives every
    command of the demo to the AWS CLI, which checks the arguments; nothing reaches AWS (made-up credentials, an
    endpoint nobody listens on).
@@ -112,6 +116,11 @@ Two crates:
 - SSM scripts (`host.rs`) must not contain double curly braces: SSM takes them for parameters.
 - Lists marked `paid` (Cost Explorer) are never counted or reloaded on their own; `r` sends `fresh`, and the runtime
   calls `Backend::forget_cached` first.
+- What is in a VPC (`catalog::VPC_LISTS`) is the list of the region with a filter: a kind offered there must take
+  `Scope::Vpc` in its service (`vpc::in_vpc`), in the demo and in `cli::list` (`within`), or it shows the whole
+  region.
+- The columns of a list are dropped from the right when the terminal is too narrow (`ui/list.rs`): what matters
+  most comes first, and the widths are those of real IDs, not of the demo's.
 - Where an item's logs are and where a shell into it goes travel with the item (`Item::logs`, `Item::shell`).
 - Times in cells are `Cell::time`; the UI shows them as ages relative to `App::now`, so snapshots use a fixed clock.
 

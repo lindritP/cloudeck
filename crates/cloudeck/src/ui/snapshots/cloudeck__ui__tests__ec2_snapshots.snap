@@ -1,0 +1,16 @@
+---
+source: crates/cloudeck/src/ui/tests.rs
+expression: "draw_sized(&mut list(\"snapshots\"), 150, 12)"
+---
+" ◆ cloudeck   acme-prod  ·  eu-central-1 Frankfurt  ·  1111-2222-3333                                                               PROTECTED   DEMO  "
+" Services › EC2 Snapshots                                                                                                                             "
+"╭ Services ──────────────────────╮╭ EC2 Snapshots 5 ─────────────────────────────────────────────────────────────────────────────────────────────────╮"
+"│   EC2 AMIs                   3 ││ NAME                          ID                      SIZE      STATE        STARTED       VOLUME                │"
+"│   EC2 Launch Templates       2 ││                               snap-0d3m0000000000004  50 GiB    pending 42%  60 min ago    vol-0d3m0000000000002 │"
+"│   EC2 Key Pairs              2 ││                               snap-0d3m0000000000003  30 GiB    completed    10 h ago      vol-0d3m0000000000000 │"
+"│ STORAGE & DATA                 ││ shop-web-base                 snap-0d3m0000000000001  30 GiB    completed    20 days ago   vol-0d3m0000000000000 │"
+"│   S3 Buckets                 3 ││ old-data-final                snap-0d3m0000000000002  100 GiB   completed    30 days ago   vol-0d3m0000000000099 │"
+"│   EC2 Volumes                5 ││                               snap-0d3m0000000000005  30 GiB    completed    160 days ago  vol-0d3m0000000000003 │"
+"│ › EC2 Snapshots              5 ││                                                                                                                  │"
+"╰────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
+" d details  a actions  space mark  C CLI  / filter  o sort  esc back                                                                                  "

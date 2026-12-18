@@ -1,0 +1,22 @@
+---
+source: crates/cloudeck/src/ui/tests.rs
+expression: "draw(&mut list(\"kp\"))"
+---
+" ◆ cloudeck   acme-prod  ·  eu-central-1 Frankfurt  ·  1111-2222-3333                                 PROTECTED   DEMO  "
+" Services › EC2 Key Pairs                                                                                               "
+"╭ Services ──────────────────────╮╭ EC2 Key Pairs 2 ───────────────────────────────────────────────────────────────────╮"
+"│ COMPUTE                        ││ NAME               ID                     TYPE     CREATED       FINGERPRINT       │"
+"│   EC2 Instances              4 ││ shop-deploy        key-0d3m0000000000001  ed25519  400 days ago  d3m0Zk5uWq1xTn8Lr │"
+"│   Lambda Functions           3 ││ bastion            key-0d3m0000000000002  rsa      160 days ago  d3:00:1f:51:ae:28 │"
+"│   ECS Clusters               1 ││                                                                                    │"
+"│   EKS Clusters               1 ││                                                                                    │"
+"│   ECR Repositories           3 ││                                                                                    │"
+"│   EC2 AMIs                   3 ││                                                                                    │"
+"│   EC2 Launch Templates       2 ││                                                                                    │"
+"│ › EC2 Key Pairs              2 ││                                                                                    │"
+"│ STORAGE & DATA                 ││                                                                                    │"
+"│   S3 Buckets                 3 ││                                                                                    │"
+"│   EC2 Volumes                5 ││                                                                                    │"
+"│   EC2 Snapshots              5 ││                                                                                    │"
+"╰────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────────────╯"
+" d details  a actions  space mark  C CLI  / filter  o sort  esc back                                                    "

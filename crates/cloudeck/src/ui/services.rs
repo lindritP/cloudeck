@@ -110,8 +110,8 @@ pub(super) fn render_sidebar(
     frame.render_widget(Paragraph::new(text), inner);
 }
 
-/// `› EC2 Instances      4`: the service muted, the count on the right. The selected row is highlighted while the
-/// side bar has the keys, else only marked.
+/// `› EC2 Instances      4`: the service muted, unless the title says it already; the count on the right. The
+/// selected row is highlighted while the side bar has the keys, else only marked.
 fn row_line(
     app: &App,
     row: &ServiceRow,
@@ -143,12 +143,13 @@ fn row_line(
         (None, false) => Span::styled("…", Style::new().fg(theme.muted)),
     };
     let marker = if selected { "› " } else { "  " };
-    let label = format!("{} {}", info.service, info.title);
-    let used = marker.chars().count() + label.chars().count() + count.width();
+    let name = info.name();
+    let service = name.strip_suffix(info.title).unwrap_or_default().to_owned();
+    let used = marker.chars().count() + name.chars().count() + count.width();
     let gap = " ".repeat(width.saturating_sub(used).max(1));
     let line = Line::from(vec![
         Span::styled(marker, Style::new().fg(theme.accent).bold()),
-        Span::styled(format!("{} ", info.service), Style::new().fg(theme.muted)),
+        Span::styled(service, Style::new().fg(theme.muted)),
         Span::styled(info.title, Style::new().fg(theme.text)),
         Span::raw(gap),
         count,

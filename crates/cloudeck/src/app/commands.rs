@@ -113,7 +113,7 @@ impl App {
                 .and_then(|row| {
                     let info = catalog::info(row.kind);
                     self.row(
-                        format!("{} {}", info.service, info.title),
+                        info.name(),
                         None,
                         &Scope::Region,
                         cli::list(row.kind, &Scope::Region, self.now),

@@ -1,0 +1,22 @@
+---
+source: crates/cloudeck/src/ui/tests.rs
+expression: draw(&mut app)
+---
+" ◆ cloudeck   acme-prod  ·  eu-central-1 Frankfurt  ·  1111-2222-3333                                 PROTECTED   DEMO  "
+" Services › VPC Network ACLs › shop-data › Rules                                                                        "
+"╭ Services ──────────────────────╮╭ shop-data › Rules 6 ───────────────────────────────────────────────────────────────╮"
+"│   Route 53 Hosted Zones      2 ││ DIRECTION   RULE    PROTOCOL   PORTS         SOURCE / DESTINATION          ACTION  │"
+"│ VPC                            ││ inbound     100     tcp        5432          172.31.48.0/20                allow   │"
+"│   VPCs                       2 ││ inbound     110     tcp        5432          172.31.64.0/20                allow   │"
+"│   VPC Subnets                8 ││ inbound     *       all        all           0.0.0.0/0                     deny    │"
+"│   VPC Route Tables           4 ││ outbound    100     tcp        1024-65535    172.31.48.0/20                allow   │"
+"│   VPC Internet Gateways      2 ││ outbound    110     tcp        1024-65535    172.31.64.0/20                allow   │"
+"│   VPC NAT Gateways           1 ││ outbound    *       all        all           0.0.0.0/0                     deny    │"
+"│   VPC Endpoints              3 ││                                                                                    │"
+"│   VPC Peering Connections    1 ││                                                                                    │"
+"│   VPC Network Interfaces    12 ││                                                                                    │"
+"│   EC2 Elastic IPs            3 ││                                                                                    │"
+"│   EC2 Security Groups        3 ││                                                                                    │"
+"│ › VPC Network ACLs           3 ││                                                                                    │"
+"╰────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────────────╯"
+" d details  a actions  space mark  C CLI  / filter  o sort  esc back                                                    "

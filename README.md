@@ -11,15 +11,17 @@ production.</p>
 
 ![cloudeck with its demo data](docs/demo.gif)
 
-It knows EC2 (instances, volumes, Elastic IPs, security groups and their rules, Docker containers on instances), S3
-(buckets, folders, objects, versions), Lambda (functions, versions), CloudWatch Logs (log groups, streams, events, Live
-Tail), ECR (repositories, images, scan findings), SSM (parameters, documents, Run Command history), IAM (users, roles,
-policies and their documents, access keys), RDS (databases, snapshots), ECS (clusters, services, tasks, logs, ECS
-Exec), EKS (clusters, node groups), DynamoDB (tables, items), SQS (queues), SNS (topics, subscriptions), load
-balancers (target groups, target health), Secrets Manager, CloudFront (distributions, invalidations), Route 53 (hosted
-zones, records), AWS Backup (vaults, recovery points, jobs) and Cost Explorer (costs per month, per service and per tag
-value). It shows everything with a tag across services and compares two resources side by
-side.
+It knows EC2 (instances, volumes, snapshots, AMIs, launch templates, key pairs, Docker containers on instances), VPC
+(VPCs, subnets, route tables and their routes, internet and NAT gateways, endpoints, peering connections, network
+interfaces, Elastic IPs, security groups and network ACLs with their rules), S3 (buckets, folders, objects, versions),
+Lambda (functions, versions), CloudWatch Logs (log groups, streams, events, Live Tail), ECR (repositories, images,
+scan findings), SSM (parameters, documents, Run Command history), IAM (users, roles, policies and their documents,
+access keys), RDS (databases, snapshots), ECS (clusters, services, tasks, logs, ECS Exec), EKS (clusters, node
+groups), DynamoDB (tables, items), SQS (queues), SNS (topics, subscriptions), load balancers (target groups, target
+health), Secrets Manager, CloudFront (distributions, invalidations), Route 53 (hosted zones, records), AWS Backup
+(vaults, recovery points, jobs) and Cost Explorer (costs per month, per service and per tag value). It shows
+everything with a tag across services, compares two resources side by side, and shows what it does as AWS CLI
+commands.
 
 ## Install
 
@@ -37,7 +39,7 @@ it with [Rust](https://rustup.rs) 1.88 or newer: `cargo install --locked --git h
 ```sh
 cloudeck --demo            # made-up resources, no AWS account needed
 cloudeck                   # your profiles from ~/.aws/config
-cloudeck ec2               # straight to a list, e.g. ec2, s3, lambda, logs, iam, rds, ecs, dns, backup, costs
+cloudeck ec2               # straight to a list, e.g. ec2, vpc, s3, lambda, logs, iam, rds, ecs, dns, backup, costs
 cloudeck -p prod -r eu-west-1 --read-only
 ```
 
@@ -79,6 +81,22 @@ free; it finds global resources such as IAM roles only in us-east-1.
 
 Long lists load 1000 at a time; the next page comes when you scroll to the end.
 
+## VPC
+
+`:vpc` lists the VPCs of the region. `enter` on one opens its subnets; what else is in it are its actions: route
+tables (`t`), security groups (`s`), instances (`i`), and from `a` its internet and NAT gateways, endpoints, network
+ACLs, network interfaces and peering connections. The same lists for the whole region are `:subnets`, `:rt`, `:igw`,
+`:nat`, `:vpce`, `:nacl`, `:eni` and `:peering`. `enter` leads from a subnet to its network interfaces, from a route
+table to its routes and from a network ACL to its rules.
+
+A subnet is **public** when the default route of its route table goes to an internet gateway, **private** when it
+goes elsewhere (a NAT gateway, a transit gateway) and **isolated** when there is none. The route table is the one
+associated with the subnet, else the main table of its VPC.
+
+cloudeck reads the network and changes nothing in it, apart from the rules of security groups and Elastic IPs.
+Snapshots, AMIs, key pairs and launch templates (`:snapshots`, `:ami`, `:kp`, `:lt`) are read-only too, and only
+your own are listed; a launch template shows what its default version starts.
+
 ## Actions
 
 | Resource | Actions |
@@ -87,6 +105,7 @@ Long lists load 1000 at a time; the next page comes when you scroll to the end.
 | EC2 volume | create a snapshot, delete |
 | Elastic IP | disassociate, release |
 | Security group | add a rule; on a rule: remove it |
+| VPC | its subnets (`enter`), route tables (`t`), security groups (`s`), instances (`i`) and the rest of what is in it |
 | S3 bucket, folder | upload (`U`) |
 | S3 object | download (`D`), presigned URL (`p`), upload, delete |
 | S3 version | download, restore it as the current version, delete it |

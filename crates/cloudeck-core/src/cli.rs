@@ -12,7 +12,11 @@ use crate::{
     host,
     model::{LogSource, Shell, Target},
     resource::{Action, ActionSpec, Item, Kind, Scope},
-    services::{cloudfront, costs, ec2::Rule, rds, route53, s3, ssm},
+    services::{
+        cloudfront, costs,
+        ec2::{self, Rule},
+        rds, route53, s3, ssm,
+    },
 };
 
 /// A call of `aws`: what follows the program's name, without profile, region and output format.
@@ -110,13 +114,70 @@ const PAID: &str = "Cost Explorer charges 1 cent for every request";
 /// page. `now` decides the months of the cost lists.
 pub fn list(kind: Kind, scope: &Scope, now: Timestamp) -> Option<Command> {
     Some(match (kind, scope) {
-        (Kind::Ec2Instances, _) => aws(["ec2", "describe-instances"]),
+        (Kind::Ec2Instances, _) => within(aws(["ec2", "describe-instances"]), "vpc-id", scope),
         (Kind::Ec2Volumes, _) => aws(["ec2", "describe-volumes"]),
         (Kind::Ec2Addresses, _) => aws(["ec2", "describe-addresses"]),
         (Kind::Ec2SecurityGroups, Scope::SecurityGroups(ids)) => {
             aws(["ec2", "describe-security-groups", "--group-ids"]).extend(ids)
         }
-        (Kind::Ec2SecurityGroups, _) => aws(["ec2", "describe-security-groups"]),
+        (Kind::Ec2SecurityGroups, _) => {
+            within(aws(["ec2", "describe-security-groups"]), "vpc-id", scope)
+        }
+        (Kind::Ec2Snapshots, _) => aws(["ec2", "describe-snapshots", "--owner-ids", "self"]),
+        (Kind::Ec2Images, _) => aws(["ec2", "describe-images", "--owners", "self"]),
+        (Kind::Ec2KeyPairs, _) => aws(["ec2", "describe-key-pairs"]),
+        (Kind::Ec2LaunchTemplates, _) => aws(["ec2", "describe-launch-templates"]),
+        (Kind::Vpcs, _) => aws(["ec2", "describe-vpcs"]),
+        (Kind::Subnets, _) => {
+            within(aws(["ec2", "describe-subnets"]), "vpc-id", scope).note(format!(
+                "public, private or isolated is where the route table sends 0.0.0.0/0: {}",
+                line(&within(aws(["ec2", "describe-route-tables"]), "vpc-id", scope).args)
+            ))
+        }
+        (Kind::RouteTables, _) => within(aws(["ec2", "describe-route-tables"]), "vpc-id", scope),
+        (Kind::Routes, Scope::RouteTable(table)) => aws([
+            "ec2",
+            "describe-route-tables",
+            "--route-table-ids",
+            table,
+            "--query",
+            "RouteTables[0].Routes",
+        ]),
+        (Kind::InternetGateways, _) => within(
+            aws(["ec2", "describe-internet-gateways"]),
+            "attachment.vpc-id",
+            scope,
+        ),
+        (Kind::NatGateways, _) => within(aws(["ec2", "describe-nat-gateways"]), "vpc-id", scope),
+        (Kind::VpcEndpoints, _) => within(aws(["ec2", "describe-vpc-endpoints"]), "vpc-id", scope),
+        (Kind::NetworkAcls, _) => within(aws(["ec2", "describe-network-acls"]), "vpc-id", scope),
+        (Kind::NetworkAclRules, Scope::NetworkAcl(acl)) => aws([
+            "ec2",
+            "describe-network-acls",
+            "--network-acl-ids",
+            acl,
+            "--query",
+            "NetworkAcls[0].Entries",
+        ]),
+        (Kind::NetworkInterfaces, Scope::Subnet(subnet)) => {
+            aws(["ec2", "describe-network-interfaces", "--filters"])
+                .arg(format!("Name=subnet-id,Values={subnet}"))
+        }
+        (Kind::NetworkInterfaces, _) => {
+            within(aws(["ec2", "describe-network-interfaces"]), "vpc-id", scope)
+        }
+        // a VPC is on one side of a connection or on the other
+        (Kind::PeeringConnections, Scope::Vpc(vpc)) => {
+            let side = |side: &str| {
+                aws(["ec2", "describe-vpc-peering-connections", "--filters"])
+                    .arg(format!("Name={side}-vpc-info.vpc-id,Values={vpc}"))
+            };
+            side("requester").note(format!(
+                "and those it accepted: {}",
+                line(&side("accepter").args)
+            ))
+        }
+        (Kind::PeeringConnections, _) => aws(["ec2", "describe-vpc-peering-connections"]),
         (Kind::Ec2SecurityGroupRules, Scope::SecurityGroup(group)) => {
             aws(["ec2", "describe-security-group-rules", "--filters"])
                 .arg(format!("Name=group-id,Values={group}"))
@@ -276,6 +337,22 @@ pub fn list(kind: Kind, scope: &Scope, now: Timestamp) -> Option<Command> {
     })
 }
 
+/// `command` for what is in the VPC of `scope` only, with the filter the operation has for it; for everything
+/// else as it is.
+fn within(command: Command, filter: &str, scope: &Scope) -> Command {
+    let Scope::Vpc(vpc) = scope else {
+        return command;
+    };
+    // `describe-nat-gateways` alone calls the option `--filter`
+    let option = match command.args.get(1).map(String::as_str) {
+        Some("describe-nat-gateways") => "--filter",
+        _ => "--filters",
+    };
+    command
+        .arg(option)
+        .arg(format!("Name={filter},Values={vpc}"))
+}
+
 /// Shown, never run by cloudeck: every call costs a cent.
 fn cost_and_usage(query: &costs::Query) -> Command {
     let mut command = aws(["ce", "get-cost-and-usage", "--time-period"])
@@ -363,6 +440,138 @@ pub fn resource(kind: Kind, scope: &Scope, item: &Item) -> Option<Command> {
                 &item.id,
             ]
         }
+        (Kind::Ec2Snapshots, _) => vec!["ec2", "describe-snapshots", "--snapshot-ids", &item.id],
+        (Kind::Ec2Images, _) => vec!["ec2", "describe-images", "--image-ids", &item.id],
+        (Kind::Ec2KeyPairs, _) => vec!["ec2", "describe-key-pairs", "--key-pair-ids", &item.id],
+        (Kind::Ec2LaunchTemplates, _) => {
+            let template = aws([
+                "ec2",
+                "describe-launch-templates",
+                "--launch-template-ids",
+                &item.id,
+            ]);
+            let version = aws([
+                "ec2",
+                "describe-launch-template-versions",
+                "--launch-template-id",
+                &item.id,
+                "--versions",
+                ec2::DEFAULT_VERSION,
+            ]);
+            return Some(template.note(format!(
+                "what its default version starts: {}",
+                line(&version.args)
+            )));
+        }
+        (Kind::Vpcs, _) => {
+            let attribute = aws([
+                "ec2",
+                "describe-vpc-attribute",
+                "--vpc-id",
+                &item.id,
+                "--attribute",
+                "enableDnsSupport",
+            ]);
+            return Some(
+                aws(["ec2", "describe-vpcs", "--vpc-ids", &item.id]).note(format!(
+                    "its DNS settings: {}, and the same with enableDnsHostnames",
+                    line(&attribute.args)
+                )),
+            );
+        }
+        (Kind::Subnets, _) => {
+            let table = aws(["ec2", "describe-route-tables", "--filters"])
+                .arg(format!("Name=association.subnet-id,Values={}", item.id));
+            return Some(
+                aws(["ec2", "describe-subnets", "--subnet-ids", &item.id]).note(format!(
+                    "its route table, or without one the main table of its VPC: {}",
+                    line(&table.args)
+                )),
+            );
+        }
+        (Kind::RouteTables, _) => vec![
+            "ec2",
+            "describe-route-tables",
+            "--route-table-ids",
+            &item.id,
+        ],
+        (Kind::Routes, Scope::RouteTable(table)) => {
+            // a route is known by where it leads: a prefix list, or an IPv6 or IPv4 range
+            let destination = if item.id.starts_with("pl-") {
+                "DestinationPrefixListId"
+            } else if item.id.contains(':') {
+                "DestinationIpv6CidrBlock"
+            } else {
+                "DestinationCidrBlock"
+            };
+            return Some(
+                aws([
+                    "ec2",
+                    "describe-route-tables",
+                    "--route-table-ids",
+                    table,
+                    "--query",
+                ])
+                .arg(format!(
+                    "RouteTables[0].Routes[?{destination}==`{}`] | [0]",
+                    json!(item.id)
+                )),
+            );
+        }
+        (Kind::InternetGateways, _) => vec![
+            "ec2",
+            "describe-internet-gateways",
+            "--internet-gateway-ids",
+            &item.id,
+        ],
+        (Kind::NatGateways, _) => vec![
+            "ec2",
+            "describe-nat-gateways",
+            "--nat-gateway-ids",
+            &item.id,
+        ],
+        (Kind::VpcEndpoints, _) => vec![
+            "ec2",
+            "describe-vpc-endpoints",
+            "--vpc-endpoint-ids",
+            &item.id,
+        ],
+        (Kind::NetworkAcls, _) => vec![
+            "ec2",
+            "describe-network-acls",
+            "--network-acl-ids",
+            &item.id,
+        ],
+        (Kind::NetworkAclRules, Scope::NetworkAcl(acl)) => {
+            // the ID is the direction and the number: `in 100`
+            let (direction, number) = item.id.split_once(' ')?;
+            let number: i32 = number.parse().ok()?;
+            return Some(
+                aws([
+                    "ec2",
+                    "describe-network-acls",
+                    "--network-acl-ids",
+                    acl,
+                    "--query",
+                ])
+                .arg(format!(
+                    "NetworkAcls[0].Entries[?RuleNumber==`{number}` && Egress==`{}`] | [0]",
+                    direction == "out"
+                )),
+            );
+        }
+        (Kind::NetworkInterfaces, _) => vec![
+            "ec2",
+            "describe-network-interfaces",
+            "--network-interface-ids",
+            &item.id,
+        ],
+        (Kind::PeeringConnections, _) => vec![
+            "ec2",
+            "describe-vpc-peering-connections",
+            "--vpc-peering-connection-ids",
+            &item.id,
+        ],
         (Kind::S3Buckets, _) => vec!["s3api", "get-bucket-location", "--bucket", &item.id],
         (Kind::S3Objects, Scope::Folder { bucket, .. }) if !item.id.ends_with('/') => {
             vec![
@@ -800,7 +1009,7 @@ pub fn action(
             LOG_MINUTES,
             None,
         )?,
-        (_, Action::Containers | Action::AccessKeys | Action::Costs) => {
+        (_, Action::Containers | Action::AccessKeys | Action::Costs | Action::Open(_)) => {
             let (kind, scope, _) = catalog::list_of(spec.action, kind, scope, item)?;
             list(kind, &scope, now)?
         }
@@ -1395,6 +1604,8 @@ mod tests {
         match kind {
             Kind::Ec2SecurityGroupRules => Scope::SecurityGroup("sg-1".into()),
             Kind::Ec2Containers => Scope::Instance("i-1".into()),
+            Kind::Routes => Scope::RouteTable("rtb-1".into()),
+            Kind::NetworkAclRules => Scope::NetworkAcl("acl-1".into()),
             Kind::S3Objects => folder("docs/"),
             Kind::S3Versions => Scope::Object {
                 bucket: "b".into(),
@@ -1431,6 +1642,19 @@ mod tests {
             | Kind::Ec2Volumes
             | Kind::Ec2Addresses
             | Kind::Ec2SecurityGroups
+            | Kind::Ec2Snapshots
+            | Kind::Ec2Images
+            | Kind::Ec2KeyPairs
+            | Kind::Ec2LaunchTemplates
+            | Kind::Vpcs
+            | Kind::Subnets
+            | Kind::RouteTables
+            | Kind::InternetGateways
+            | Kind::NatGateways
+            | Kind::VpcEndpoints
+            | Kind::NetworkAcls
+            | Kind::NetworkInterfaces
+            | Kind::PeeringConnections
             | Kind::S3Buckets
             | Kind::LambdaFunctions
             | Kind::LogGroups
@@ -1732,6 +1956,143 @@ mod tests {
                 .line(&target())
                 .contains(r#"--tag-filters '[{"Key":"Cost Center"}]'"#)
         );
+    }
+
+    #[test]
+    fn what_is_in_a_vpc_is_found_with_its_filter() {
+        let vpc = Scope::Vpc("vpc-1".into());
+        let line = |kind| list(kind, &vpc, now()).unwrap().line(&target());
+        assert_eq!(
+            line(Kind::RouteTables),
+            "aws ec2 describe-route-tables --filters Name=vpc-id,Values=vpc-1 --profile prod --region eu-central-1"
+        );
+        assert!(
+            line(Kind::InternetGateways).contains("--filters Name=attachment.vpc-id,Values=vpc-1")
+        );
+        assert!(
+            line(Kind::NatGateways)
+                .contains("describe-nat-gateways --filter Name=vpc-id,Values=vpc-1"),
+            "this one calls it --filter"
+        );
+        assert!(
+            line(Kind::Ec2Instances)
+                .contains("describe-instances --filters Name=vpc-id,Values=vpc-1")
+        );
+        let subnets = list(Kind::Subnets, &vpc, now()).unwrap();
+        assert_eq!(
+            subnets.args,
+            [
+                "ec2",
+                "describe-subnets",
+                "--filters",
+                "Name=vpc-id,Values=vpc-1"
+            ]
+        );
+        assert!(
+            subnets
+                .note
+                .unwrap()
+                .ends_with("aws ec2 describe-route-tables --filters Name=vpc-id,Values=vpc-1")
+        );
+        let peering = list(Kind::PeeringConnections, &vpc, now()).unwrap();
+        assert_eq!(
+            peering.args[3],
+            "Name=requester-vpc-info.vpc-id,Values=vpc-1"
+        );
+        assert!(
+            peering
+                .note
+                .unwrap()
+                .contains("Name=accepter-vpc-info.vpc-id,Values=vpc-1")
+        );
+        // every list the actions of a VPC open is limited to it
+        let item = Item::new("vpc-1", "shop", vec![]);
+        let mut opened = 0;
+        for spec in catalog::actions(Kind::Vpcs, &Scope::Region, &item) {
+            if let Action::Open(kind) = spec.action {
+                let command = action(Kind::Vpcs, &Scope::Region, &item, &spec, &[], now()).unwrap();
+                assert!(
+                    command
+                        .args
+                        .iter()
+                        .any(|arg| arg.ends_with("vpc-id,Values=vpc-1")),
+                    "{kind:?}"
+                );
+                opened += 1;
+            }
+        }
+        assert!(opened > 5);
+        assert_eq!(
+            list(
+                Kind::NetworkInterfaces,
+                &Scope::Subnet("subnet-1".into()),
+                now()
+            )
+            .unwrap()
+            .args[3],
+            "Name=subnet-id,Values=subnet-1"
+        );
+        assert_eq!(
+            list(Kind::Subnets, &Scope::Region, now()).unwrap().args,
+            ["ec2", "describe-subnets"]
+        );
+    }
+
+    #[test]
+    fn details_made_of_more_than_one_request_name_the_others() {
+        let note = |kind, id: &str| {
+            resource(kind, &Scope::Region, &Item::new(id, "shop", vec![]))
+                .unwrap()
+                .note
+                .unwrap()
+        };
+        assert_eq!(
+            note(Kind::Vpcs, "vpc-1"),
+            "its DNS settings: aws ec2 describe-vpc-attribute --vpc-id vpc-1 --attribute enableDnsSupport, \
+             and the same with enableDnsHostnames"
+        );
+        assert!(note(Kind::Subnets, "subnet-1").ends_with(
+            "aws ec2 describe-route-tables --filters Name=association.subnet-id,Values=subnet-1"
+        ));
+        assert!(
+            note(Kind::Ec2LaunchTemplates, "lt-1").ends_with(
+                "aws ec2 describe-launch-template-versions --launch-template-id lt-1 --versions '$Default'"
+            ),
+            "quoted, or the shell takes it for a variable"
+        );
+    }
+
+    #[test]
+    fn routes_and_acl_rules_are_picked_out_of_their_table() {
+        let table = scope_of(Kind::Routes);
+        let route = |destination: &str| {
+            resource(
+                Kind::Routes,
+                &table,
+                &Item::new(destination, destination, vec![]),
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            route("0.0.0.0/0").line(&target()),
+            "aws ec2 describe-route-tables --route-table-ids rtb-1 \
+             --query 'RouteTables[0].Routes[?DestinationCidrBlock==`\"0.0.0.0/0\"`] | [0]' \
+             --profile prod --region eu-central-1"
+        );
+        assert!(route("::/0").args[5].contains("DestinationIpv6CidrBlock==`\"::/0\"`"));
+        assert!(route("pl-6ea54007").args[5].contains("DestinationPrefixListId"));
+        assert_eq!(
+            list(Kind::Routes, &table, now()).unwrap().args[5],
+            "RouteTables[0].Routes"
+        );
+        let acl = scope_of(Kind::NetworkAclRules);
+        let rule = |id: &str| resource(Kind::NetworkAclRules, &acl, &Item::new(id, id, vec![]));
+        assert_eq!(
+            rule("out 100").unwrap().args[5],
+            "NetworkAcls[0].Entries[?RuleNumber==`100` && Egress==`true`] | [0]"
+        );
+        assert!(rule("in 32767").unwrap().args[5].contains("Egress==`false`"));
+        assert_eq!(rule("nonsense"), None);
     }
 
     #[test]

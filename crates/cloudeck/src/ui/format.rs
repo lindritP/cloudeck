@@ -2,14 +2,17 @@
 
 use jiff::{Timestamp, tz::TimeZone};
 
-/// `just now`, `12 min ago`, `5 h ago`, `3 days ago`.
+/// `just now`, `12 min ago`, `5 h ago`, `3 days ago`, `4 years ago`: never longer than the 12 columns a list has
+/// for a time, which a fourth digit of days would be.
 pub fn ago(then: Timestamp, now: Timestamp) -> String {
     let seconds = now.duration_since(then).as_secs();
+    let days = seconds / 86_400;
     match seconds {
         ..45 => "just now".into(),
         45..5400 => format!("{} min ago", (seconds + 30) / 60),
         5400..172_800 => format!("{} h ago", seconds / 3600),
-        _ => format!("{} days ago", seconds / 86_400),
+        _ if days < 1000 => format!("{days} days ago"),
+        _ => format!("{} years ago", days / 365),
     }
 }
 
@@ -43,6 +46,9 @@ mod tests {
         assert_eq!(ago(before(5 * 3600), now()), "5 h ago");
         assert_eq!(ago(before(47 * 3600), now()), "47 h ago");
         assert_eq!(ago(before(3 * 86_400), now()), "3 days ago");
+        assert_eq!(ago(before(999 * 86_400), now()), "999 days ago");
+        assert_eq!(ago(before(1000 * 86_400), now()), "2 years ago");
+        assert_eq!(ago(before(4000 * 86_400), now()), "10 years ago");
     }
 
     #[test]

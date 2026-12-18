@@ -1,0 +1,22 @@
+---
+source: crates/cloudeck/src/ui/tests.rs
+expression: draw(&mut app)
+---
+" ◆ cloudeck   acme-prod  ·  eu-central-1 Frankfurt  ·  1111-2222-3333                                 PROTECTED   DEMO  "
+" Services › VPCs › shop › Subnets                                                                                       "
+"╭ Services ──────────────────────╮╭ shop › Subnets 6 ──────────────────────────────────────────────────────────────────╮"
+"│   S3 Buckets                 3 ││ NAME                        ID                        TYPE      CIDR               │"
+"│   EC2 Volumes                5 ││ shop-public-a               subnet-0d3m0000000000001  public    172.31.0.0/20      │"
+"│   EC2 Snapshots              5 ││ shop-public-b               subnet-0d3m0000000000002  public    172.31.16.0/20     │"
+"│   RDS Databases              2 ││ shop-public-c               subnet-0d3m0000000000003  public    172.31.32.0/20     │"
+"│   DynamoDB Tables            3 ││ shop-private-a              subnet-0d3m0000000000004  private   172.31.48.0/20     │"
+"│   Backup Vaults              2 ││ shop-private-b              subnet-0d3m0000000000005  private   172.31.64.0/20     │"
+"│   Backup Jobs                4 ││ shop-data-a                 subnet-0d3m0000000000006  isolated  172.31.80.0/24     │"
+"│ NETWORK                        ││                                                                                    │"
+"│   ELB Load Balancers         2 ││                                                                                    │"
+"│   CloudFront Distributions   2 ││                                                                                    │"
+"│   Route 53 Hosted Zones      2 ││                                                                                    │"
+"│ VPC                            ││                                                                                    │"
+"│ › VPCs                       2 ││                                                                                    │"
+"╰────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────────────╯"
+" enter open  d details  a actions  space mark  C CLI  / filter  o sort  esc back                                        "

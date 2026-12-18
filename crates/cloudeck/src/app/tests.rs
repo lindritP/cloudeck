@@ -1519,6 +1519,220 @@ fn a_secret_value_shows_neither_in_the_question_nor_in_the_log() {
     assert!(!format!("{entry:?}").contains("hunter2"));
 }
 
+// ---------- 1.2: VPC ----------
+
+const SHOP_VPC: &str = "vpc-0d3m00000000001";
+
+/// Connected, with the VPCs open and `shop` selected.
+fn vpcs() -> App {
+    let mut app = connected(Options::default());
+    let effects = app.run_command("vpc").unwrap();
+    answer(&mut app, &effects);
+    select(&mut app, "shop");
+    app
+}
+
+#[test]
+fn a_vpc_leads_to_its_subnets_and_a_subnet_to_what_is_in_it() {
+    let mut app = vpcs();
+    let effects = key(&mut app, KeyCode::Enter);
+    assert_eq!(
+        list_requests(&effects),
+        [(Kind::Subnets, Scope::Vpc(SHOP_VPC.into()), None)]
+    );
+    assert_eq!(top_list(&app).title, "shop › Subnets");
+    answer(&mut app, &effects);
+    assert_eq!(top_list(&app).items.len(), 6, "not those of the intranet");
+
+    select(&mut app, "shop-public-a");
+    let subnet = top_list(&app).selected_item().unwrap().id.clone();
+    let effects = key(&mut app, KeyCode::Enter);
+    assert_eq!(
+        list_requests(&effects),
+        [(Kind::NetworkInterfaces, Scope::Subnet(subnet.clone()), None)]
+    );
+    assert_eq!(top_list(&app).title, "shop-public-a › Network Interfaces");
+    answer(&mut app, &effects);
+    let interfaces = top_list(&app).items.len();
+    assert!(interfaces > 1, "of instances and of services");
+    assert!(
+        interfaces
+            < demo_page(Kind::NetworkInterfaces, &Scope::Region)
+                .items
+                .len(),
+        "only those of the subnet"
+    );
+    // a network interface leads nowhere: enter shows it
+    let effects = key(&mut app, KeyCode::Enter);
+    assert!(matches!(
+        requests(&effects)[..],
+        [(_, Request::Describe { .. })]
+    ));
+    key(&mut app, KeyCode::Esc);
+
+    keys(&mut app, "C");
+    assert_eq!(
+        top_commands(&app).rows[0].command.line,
+        format!(
+            "aws ec2 describe-network-interfaces --filters Name=subnet-id,Values={subnet} \
+             --profile prod --region eu-central-1"
+        )
+    );
+    key(&mut app, KeyCode::Esc);
+    key(&mut app, KeyCode::Esc);
+    key(&mut app, KeyCode::Esc);
+    assert_eq!(top_list(&app).kind, Kind::Vpcs);
+}
+
+#[test]
+fn the_actions_of_a_vpc_open_its_other_lists() {
+    let mut app = vpcs();
+    let effects = keys(&mut app, "t");
+    assert_eq!(
+        list_requests(&effects),
+        [(Kind::RouteTables, Scope::Vpc(SHOP_VPC.into()), None)]
+    );
+    assert_eq!(top_list(&app).title, "shop › Route Tables");
+    answer(&mut app, &effects);
+    assert_eq!(top_list(&app).items.len(), 3);
+    keys(&mut app, "C");
+    let commands = top_commands(&app);
+    assert_eq!(
+        commands.rows[0].command.line,
+        format!(
+            "aws ec2 describe-route-tables --filters Name=vpc-id,Values={SHOP_VPC} \
+             --profile prod --region eu-central-1"
+        )
+    );
+    assert_eq!(commands.rows[0].label, "shop › Route Tables");
+    key(&mut app, KeyCode::Esc);
+
+    // a route table → its routes, which are part of what the table says of itself
+    select(&mut app, "shop-private");
+    let table = top_list(&app).selected_item().unwrap().id.clone();
+    let effects = key(&mut app, KeyCode::Enter);
+    assert_eq!(
+        list_requests(&effects),
+        [(Kind::Routes, Scope::RouteTable(table.clone()), None)]
+    );
+    assert_eq!(top_list(&app).title, "shop-private › Routes");
+    answer(&mut app, &effects);
+    assert_eq!(top_list(&app).items.len(), 4);
+    keys(&mut app, "C");
+    assert_eq!(
+        top_commands(&app).rows[0].command.line,
+        format!(
+            "aws ec2 describe-route-tables --route-table-ids {table} --query 'RouteTables[0].Routes' \
+             --profile prod --region eu-central-1"
+        )
+    );
+    key(&mut app, KeyCode::Esc);
+    key(&mut app, KeyCode::Esc);
+    key(&mut app, KeyCode::Esc);
+
+    // the menu has the lists without a key of their own
+    keys(&mut app, "a");
+    let Some(Overlay::Actions(menu)) = &app.overlay else {
+        panic!("the menu");
+    };
+    let labels: Vec<&str> = menu.specs.iter().map(|spec| spec.label).collect();
+    assert_eq!(
+        labels,
+        [
+            "route tables",
+            "internet gateways",
+            "NAT gateways",
+            "endpoints",
+            "network ACLs",
+            "network interfaces",
+            "peering connections",
+            "security groups",
+            "instances",
+            "copy ID"
+        ]
+    );
+    let nat = menu
+        .specs
+        .iter()
+        .position(|spec| spec.action == Action::Open(Kind::NatGateways))
+        .unwrap();
+    for _ in 0..nat {
+        key(&mut app, KeyCode::Down);
+    }
+    let effects = key(&mut app, KeyCode::Enter);
+    assert_eq!(
+        list_requests(&effects),
+        [(Kind::NatGateways, Scope::Vpc(SHOP_VPC.into()), None)]
+    );
+    assert!(app.overlay.is_none());
+    assert_eq!(top_list(&app).title, "shop › NAT Gateways");
+}
+
+#[test]
+fn the_instances_of_a_vpc_keep_their_actions() {
+    let mut app = vpcs();
+    let effects = keys(&mut app, "i");
+    assert_eq!(
+        list_requests(&effects),
+        [(Kind::Ec2Instances, Scope::Vpc(SHOP_VPC.into()), None)]
+    );
+    assert_eq!(top_list(&app).title, "shop › Instances");
+    answer(&mut app, &effects);
+    assert_eq!(top_list(&app).items.len(), 4);
+    keys(&mut app, "C");
+    let commands = top_commands(&app);
+    assert_eq!(
+        commands.rows[0].command.line,
+        format!(
+            "aws ec2 describe-instances --filters Name=vpc-id,Values={SHOP_VPC} \
+             --profile prod --region eu-central-1"
+        )
+    );
+    assert!(
+        commands.rows.iter().any(|row| row.label == "stop"),
+        "an instance found through its VPC is the same instance"
+    );
+    key(&mut app, KeyCode::Esc);
+    // and leads on as from its own list
+    let effects = key(&mut app, KeyCode::Enter);
+    assert_eq!(list_requests(&effects)[0].0, Kind::Ec2SecurityGroups);
+
+    // the other VPC has none
+    let mut app = vpcs();
+    select(&mut app, "intranet");
+    let effects = keys(&mut app, "i");
+    answer(&mut app, &effects);
+    assert_eq!(top_list(&app).title, "intranet › Instances");
+    assert!(top_list(&app).items.is_empty());
+}
+
+#[test]
+fn what_is_only_read_has_no_action_but_copying_its_id() {
+    let mut app = vpcs();
+    let effects = key(&mut app, KeyCode::Enter);
+    answer(&mut app, &effects);
+    keys(&mut app, "a");
+    let Some(Overlay::Actions(menu)) = &app.overlay else {
+        panic!("the menu");
+    };
+    assert_eq!(
+        menu.specs.iter().map(|spec| spec.label).collect::<Vec<_>>(),
+        ["copy ID"]
+    );
+    key(&mut app, KeyCode::Esc);
+    keys(&mut app, "C");
+    let labels: Vec<&str> = top_commands(&app)
+        .rows
+        .iter()
+        .map(|row| row.label.as_str())
+        .collect();
+    assert_eq!(labels, ["shop › Subnets", "details of shop-public-a"]);
+    assert!(
+        top_commands(&app).rows.iter().all(|row| row.risk.is_none()),
+        "nothing here changes AWS"
+    );
+}
+
 /// What a key led to, to compare two ways of starting the same action.
 fn trace(app: &App, effects: Vec<Effect>) -> (Vec<Effect>, usize, &'static str, Option<String>) {
     let overlay = match &app.overlay {

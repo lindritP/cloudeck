@@ -23,7 +23,7 @@ use crate::{
     resource::{Action, Cell, Details, Item, Kind, Page, Scope, Tone},
     services::{
         backup, cell_details, cloudfront, costs, dynamodb, ec2, ecr, ecs, eks, elb, iam, lambda,
-        logs, rds, route53, s3, secrets, sns, sqs, ssm, tags,
+        logs, rds, route53, s3, secrets, sns, sqs, ssm, tags, vpc,
     },
 };
 
@@ -391,8 +391,25 @@ impl Backend for AwsBackend {
             | Kind::Ec2Volumes
             | Kind::Ec2Addresses
             | Kind::Ec2SecurityGroups
-            | Kind::Ec2SecurityGroupRules => {
+            | Kind::Ec2SecurityGroupRules
+            | Kind::Ec2Snapshots
+            | Kind::Ec2Images
+            | Kind::Ec2KeyPairs
+            | Kind::Ec2LaunchTemplates => {
                 ec2::list(&self.ec2(&target).await, kind, scope, token, &errors).await
+            }
+            Kind::Vpcs
+            | Kind::Subnets
+            | Kind::RouteTables
+            | Kind::Routes
+            | Kind::InternetGateways
+            | Kind::NatGateways
+            | Kind::VpcEndpoints
+            | Kind::NetworkAcls
+            | Kind::NetworkAclRules
+            | Kind::NetworkInterfaces
+            | Kind::PeeringConnections => {
+                vpc::list(&self.ec2(&target).await, kind, scope, token, &errors).await
             }
             Kind::S3Buckets => s3::buckets(&self.s3(&target).await, token, &errors).await,
             Kind::S3Objects => s3::objects(&self.s3(&target).await, scope, token, &errors).await,
@@ -528,6 +545,8 @@ impl Backend for AwsBackend {
         match kind {
             // what the list shows is all there is; Cost Explorer would charge for more
             Kind::Ec2Containers
+            | Kind::Routes
+            | Kind::NetworkAclRules
             | Kind::CostMonths
             | Kind::CostServices
             | Kind::CostTags
@@ -535,6 +554,17 @@ impl Backend for AwsBackend {
             | Kind::TagKeys
             | Kind::TagValues
             | Kind::TaggedResources => Ok(cell_details(kind, item)),
+            Kind::Vpcs
+            | Kind::Subnets
+            | Kind::RouteTables
+            | Kind::InternetGateways
+            | Kind::NatGateways
+            | Kind::VpcEndpoints
+            | Kind::NetworkAcls
+            | Kind::NetworkInterfaces
+            | Kind::PeeringConnections => {
+                vpc::describe(&self.ec2(&target).await, kind, item, &errors).await
+            }
             Kind::IamUsers
             | Kind::IamRoles
             | Kind::IamPolicies
@@ -598,7 +628,11 @@ impl Backend for AwsBackend {
             | Kind::Ec2Volumes
             | Kind::Ec2Addresses
             | Kind::Ec2SecurityGroups
-            | Kind::Ec2SecurityGroupRules => {
+            | Kind::Ec2SecurityGroupRules
+            | Kind::Ec2Snapshots
+            | Kind::Ec2Images
+            | Kind::Ec2KeyPairs
+            | Kind::Ec2LaunchTemplates => {
                 ec2::describe(&self.ec2(&target).await, kind, item, &errors).await
             }
         }
@@ -805,6 +839,21 @@ impl Backend for AwsBackend {
             Kind::LoadBalancers
             | Kind::TargetGroups
             | Kind::Targets
+            | Kind::Ec2Snapshots
+            | Kind::Ec2Images
+            | Kind::Ec2KeyPairs
+            | Kind::Ec2LaunchTemplates
+            | Kind::Vpcs
+            | Kind::Subnets
+            | Kind::RouteTables
+            | Kind::Routes
+            | Kind::InternetGateways
+            | Kind::NatGateways
+            | Kind::VpcEndpoints
+            | Kind::NetworkAcls
+            | Kind::NetworkAclRules
+            | Kind::NetworkInterfaces
+            | Kind::PeeringConnections
             | Kind::CostMonths
             | Kind::CostServices
             | Kind::CostTags

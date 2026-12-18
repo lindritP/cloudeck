@@ -23,7 +23,8 @@ Re-planned on 2026-11-30: cloudeck is a general resource browser in the style of
 
 | Service | Views | Actions |
 |---|---|---|
-| EC2 | Instances, Volumes, Elastic IPs, Security Groups → rules | start, stop, reboot, terminate, shell (SSM), Docker containers → logs and shell (SSM), add and remove rules, snapshot, release, delete |
+| EC2 | Instances, Volumes, Snapshots, AMIs, Launch Templates, Key Pairs | start, stop, reboot, terminate, shell (SSM), Docker containers → logs and shell (SSM), snapshot and delete a volume; the rest read only |
+| VPC | VPCs → subnets → network interfaces, Route Tables → routes, Internet Gateways, NAT Gateways, Endpoints, Peering Connections, Network Interfaces, Elastic IPs, Security Groups → rules, Network ACLs → rules | add and remove security group rules, disassociate and release an Elastic IP; the rest read only |
 | S3 | Buckets → folders → objects → versions | download, upload, delete, restore a version, presigned URL |
 | Lambda | Functions → aliases, logs | invoke, logs |
 | CloudWatch Logs | Groups → streams → events | search, Live Tail, retention, delete |
@@ -76,7 +77,7 @@ crates/cloudeck/          the TUI
 | 0.6 | Tag views with costs per tag, compare, polish and speed | done; nothing was measured slow, so speed waits for a case |
 | 1.0 | README with GIF, Homebrew | done: `brew install cloudeck` works from the tap in this repository |
 | 1.1 | Focus border; DynamoDB, SQS, SNS, EKS, load balancers, Secrets Manager, CloudFront | done |
-| 1.2 | AWS CLI commands for everything cloudeck does (`C`, confirmation, action log); VPC; the rest of EC2 | the commands are done; VPC and the rest of EC2 are next |
+| 1.2 | AWS CLI commands for everything cloudeck does (`C`, confirmation, action log); VPC; the rest of EC2 | done, also read against a real account; not released yet |
 
 ## Decisions of 0.5
 
@@ -104,8 +105,8 @@ crates/cloudeck/          the TUI
 
 - **Tags** come from the Resource Groups Tagging API (free): `:tag` → keys → values → resources, or straight
   `:tag Key=value`. A resource leads to its own list, filtered to its ID (`tags::locate` maps ARNs to kinds);
-  resources cloudeck has no list for (AMIs, snapshots, VPCs, …) are shown but lead nowhere. Global resources (IAM,
-  Route 53) are found only in us-east-1, as the API works per region.
+  resources cloudeck has no list for (KMS keys, CloudFormation stacks, certificates, …) are shown but lead nowhere.
+  Global resources (IAM, Route 53) are found only in us-east-1, as the API works per region.
 - **Costs per tag**: `$` on a tag key opens the costs per value, on a value (or the resources of a value) the costs
   per service of that value in the current month, with the month before. Both are Cost Explorer lists, so paid and
   cached; a tag value in the cost lists leads to its resources. Costs need the tag activated as a cost allocation
@@ -186,11 +187,29 @@ crates/cloudeck/          the TUI
   presses the key of every action and compares the result with the action menu.
 - **VPC** (the owner's choice for 1.2, together with the rest of EC2; no new SDK crate): VPCs → subnets → network
   interfaces, route tables → routes, internet gateways, NAT gateways, endpoints, network ACLs → rules, network
-  interfaces and peering connections, all read-only. The other lists of a VPC open from its actions, scoped to it,
-  as do its instances and security groups. A subnet is public, private or isolated by the default route of its route
-  table (to an internet gateway, to a NAT gateway, or none). A new side bar group "VPC" holds them together with the
+  interfaces and peering connections, all read-only. A new side bar group "VPC" holds them together with the
   security groups and Elastic IPs; "Network" keeps the load balancers, CloudFront and Route 53.
-- **The rest of EC2**: the account's own snapshots (Storage & Data), AMIs, key pairs and launch templates (Compute).
+- **What is in a VPC**: `enter` opens its subnets; its other lists are its actions (`Action::Open(Kind)`, scoped
+  with `Scope::Vpc`): route tables (`t`), security groups (`s`), instances (`i`), and the rest from the menu. They
+  are the lists of the whole region with a filter, so an instance found through its VPC has all its actions. The
+  peering connections of a VPC take two requests, one for each side it can be on.
+- **The type of a subnet** is public, private or isolated by the default route (`0.0.0.0/0` or `::/0`) of its route
+  table: to an internet gateway, elsewhere, or none; a blackhole route does not count. The table is the one
+  associated with the subnet, else the main table of its VPC, so the list of subnets reads the route tables too.
+- **Routes and the rules of a network ACL** are no resources of their own: they are read from their table or ACL,
+  their details are what the list shows, and their raw JSON is the describe call of the parent with a `--query`
+  that picks the entry.
+- **The rest of EC2**: snapshots (Storage & Data), AMIs, launch templates and key pairs (Compute), read-only and
+  only the account's own (`--owner-ids self`, `--owners self`): without that AWS lists every public one. Snapshots
+  and AMIs come newest first, like the other lists with a time; AWS gives them in no order. A launch
+  template shows the settings of its default version; of the user data only that it is set, as it often holds
+  secrets.
+- **A list is called by its service and title** (`KindInfo::name()`: "VPC Subnets", but "VPCs", not "VPC VPCs"), in
+  the side bar, the titles, the commands and the suggestions of `:`.
+- **Details are functions over the SDK's types**, apart from the requests: the demo builds its network and the rest
+  of EC2 as SDK types (`backend/demo/ec2.rs`) and shows them with the same code as the real backend.
+- **The start page counts 40 lists** now, 17 of them with EC2 describe calls, all at once when cloudeck connects;
+  on a small account they are all in about a second later.
 - **Candidates for 1.3**: CloudFormation, ACM, KMS, CloudWatch alarms, EFS.
 
 ## Testing

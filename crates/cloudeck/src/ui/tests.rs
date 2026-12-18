@@ -806,3 +806,81 @@ fn costs_show_their_command_with_what_a_request_costs() {
     keys(&mut app, "C");
     insta::assert_snapshot!(draw_sized(&mut app, 120, 14));
 }
+
+// ---------- 1.2: VPC and the rest of EC2 ----------
+
+#[test]
+fn vpcs() {
+    insta::assert_snapshot!(draw(&mut list("vpc")));
+}
+
+#[test]
+fn subnets_of_a_vpc() {
+    let mut app = list("vpc");
+    drill(&mut app);
+    insta::assert_snapshot!(draw(&mut app));
+}
+
+#[test]
+fn the_lists_of_a_vpc_are_its_actions() {
+    let mut app = list("vpc");
+    keys(&mut app, "a");
+    insta::assert_snapshot!(draw(&mut app));
+}
+
+#[test]
+fn details_of_a_subnet() {
+    let mut app = list("subnets");
+    keys(&mut app, "jjj");
+    let effects = key(&mut app, KeyCode::Char('d'));
+    answer(&mut app, effects);
+    insta::assert_snapshot!(draw_sized(&mut app, 120, 30));
+}
+
+#[test]
+fn routes_of_a_route_table() {
+    let mut app = list("rt");
+    key(&mut app, KeyCode::Char('j'));
+    drill(&mut app);
+    insta::assert_snapshot!(draw(&mut app));
+}
+
+#[test]
+fn rules_of_a_network_acl() {
+    let mut app = list("nacl");
+    key(&mut app, KeyCode::Char('j'));
+    drill(&mut app);
+    insta::assert_snapshot!(draw(&mut app));
+}
+
+#[test]
+fn network_interfaces() {
+    insta::assert_snapshot!(draw_sized(&mut list("eni"), 150, 20));
+}
+
+#[test]
+fn gateways_endpoints_and_peering() {
+    insta::assert_snapshot!("internet_gateways", draw(&mut list("igw")));
+    insta::assert_snapshot!("nat_gateways", draw_sized(&mut list("nat"), 150, 10));
+    insta::assert_snapshot!("vpc_endpoints", draw_sized(&mut list("vpce"), 150, 10));
+    insta::assert_snapshot!(
+        "peering_connections",
+        draw_sized(&mut list("peering"), 150, 10)
+    );
+}
+
+#[test]
+fn what_instances_are_made_from() {
+    insta::assert_snapshot!("ec2_snapshots", draw_sized(&mut list("snapshots"), 150, 12));
+    insta::assert_snapshot!("amis", draw(&mut list("ami")));
+    insta::assert_snapshot!("key_pairs", draw(&mut list("kp")));
+    insta::assert_snapshot!("launch_templates", draw(&mut list("lt")));
+}
+
+#[test]
+fn commands_of_the_subnets_of_a_vpc() {
+    let mut app = list("vpc");
+    drill(&mut app);
+    keys(&mut app, "C");
+    insta::assert_snapshot!(draw_sized(&mut app, 120, 20));
+}

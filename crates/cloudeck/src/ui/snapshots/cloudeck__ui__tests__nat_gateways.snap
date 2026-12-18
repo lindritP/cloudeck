@@ -1,0 +1,14 @@
+---
+source: crates/cloudeck/src/ui/tests.rs
+expression: "draw_sized(&mut list(\"nat\"), 150, 10)"
+---
+" ◆ cloudeck   acme-prod  ·  eu-central-1 Frankfurt  ·  1111-2222-3333                                                               PROTECTED   DEMO  "
+" Services › VPC NAT Gateways                                                                                                                          "
+"╭ Services ──────────────────────╮╭ VPC NAT Gateways 1 ──────────────────────────────────────────────────────────────────────────────────────────────╮"
+"│   VPCs                       2 ││ NAME                        ID                     STATE      TYPE     PUBLIC IP        SUBNET                   │"
+"│   VPC Subnets                8 ││ shop-nat-a                  nat-0d3m0000000000001  available  public   203.0.113.20     subnet-0d3m0000000000001 │"
+"│   VPC Route Tables           4 ││                                                                                                                  │"
+"│   VPC Internet Gateways      2 ││                                                                                                                  │"
+"│ › VPC NAT Gateways           1 ││                                                                                                                  │"
+"╰────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
+" d details  a actions  space mark  C CLI  / filter  o sort  esc back                                                                                  "

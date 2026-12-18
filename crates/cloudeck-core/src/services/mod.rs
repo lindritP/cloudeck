@@ -20,6 +20,7 @@ pub mod sns;
 pub mod sqs;
 pub mod ssm;
 pub mod tags;
+pub mod vpc;
 
 use aws_smithy_types::DateTime;
 use jiff::Timestamp;

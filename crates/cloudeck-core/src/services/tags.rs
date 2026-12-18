@@ -208,6 +208,19 @@ pub fn locate(arn: &str) -> Option<(Kind, Scope, String)> {
         ("ec2", "volume") => (Kind::Ec2Volumes, region(), id.into()),
         ("ec2", "security-group") => (Kind::Ec2SecurityGroups, region(), id.into()),
         ("ec2", "elastic-ip") => (Kind::Ec2Addresses, region(), id.into()),
+        ("ec2", "snapshot") => (Kind::Ec2Snapshots, region(), id.into()),
+        ("ec2", "image") => (Kind::Ec2Images, region(), id.into()),
+        ("ec2", "key-pair") => (Kind::Ec2KeyPairs, region(), id.into()),
+        ("ec2", "launch-template") => (Kind::Ec2LaunchTemplates, region(), id.into()),
+        ("ec2", "vpc") => (Kind::Vpcs, region(), id.into()),
+        ("ec2", "subnet") => (Kind::Subnets, region(), id.into()),
+        ("ec2", "route-table") => (Kind::RouteTables, region(), id.into()),
+        ("ec2", "internet-gateway") => (Kind::InternetGateways, region(), id.into()),
+        ("ec2", "natgateway") => (Kind::NatGateways, region(), id.into()),
+        ("ec2", "vpc-endpoint") => (Kind::VpcEndpoints, region(), id.into()),
+        ("ec2", "network-acl") => (Kind::NetworkAcls, region(), id.into()),
+        ("ec2", "network-interface") => (Kind::NetworkInterfaces, region(), id.into()),
+        ("ec2", "vpc-peering-connection") => (Kind::PeeringConnections, region(), id.into()),
         ("s3", "") if !id.contains('/') => (Kind::S3Buckets, region(), id.into()),
         ("lambda", "function") => (
             Kind::LambdaFunctions,
@@ -343,6 +356,39 @@ mod tests {
         assert_eq!(
             at("arn:aws:kinesis:eu-central-1:111122223333:stream/events"),
             None
+        );
+    }
+
+    #[test]
+    fn what_is_in_a_vpc_leads_to_its_list() {
+        let place = |resource: &str| {
+            locate(&format!("arn:aws:ec2:eu-central-1:111122223333:{resource}"))
+                .map(|(kind, _, filter)| (kind, filter))
+        };
+        for (resource, kind) in [
+            ("vpc/vpc-0abc", Kind::Vpcs),
+            ("subnet/subnet-0abc", Kind::Subnets),
+            ("route-table/rtb-0abc", Kind::RouteTables),
+            ("internet-gateway/igw-0abc", Kind::InternetGateways),
+            ("natgateway/nat-0abc", Kind::NatGateways),
+            ("vpc-endpoint/vpce-0abc", Kind::VpcEndpoints),
+            ("network-acl/acl-0abc", Kind::NetworkAcls),
+            ("network-interface/eni-0abc", Kind::NetworkInterfaces),
+            ("vpc-peering-connection/pcx-0abc", Kind::PeeringConnections),
+            ("key-pair/key-0abc", Kind::Ec2KeyPairs),
+            ("launch-template/lt-0abc", Kind::Ec2LaunchTemplates),
+        ] {
+            let id = resource.split_once('/').unwrap().1;
+            assert_eq!(place(resource), Some((kind, id.to_owned())), "{resource}");
+        }
+        // snapshots and AMIs have no account in their ARN
+        assert_eq!(
+            locate("arn:aws:ec2:eu-central-1::snapshot/snap-0abc"),
+            Some((Kind::Ec2Snapshots, Scope::Region, "snap-0abc".into()))
+        );
+        assert_eq!(
+            locate("arn:aws:ec2:eu-central-1::image/ami-0abc").map(|place| place.0),
+            Some(Kind::Ec2Images)
         );
     }
 

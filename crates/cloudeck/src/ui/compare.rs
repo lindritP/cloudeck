@@ -19,11 +19,7 @@ pub(super) fn render(app: &mut App, compare: &mut CompareView, frame: &mut Frame
     let theme = app.theme;
     let loading = compare.sides.iter().any(|side| side.loading);
     let mut title = vec![Span::styled(
-        format!(
-            " Compare · {} {} ",
-            catalog::info(compare.kind).service,
-            catalog::info(compare.kind).title
-        ),
+        format!(" Compare · {} ", catalog::info(compare.kind).name()),
         Style::new().fg(theme.text).bold(),
     )];
     if loading {

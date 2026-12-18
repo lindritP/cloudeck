@@ -54,6 +54,18 @@ pub struct KindInfo {
     pub paid: bool,
 }
 
+impl KindInfo {
+    /// What the list is called: the service and the title, `EC2 Instances`; the title alone where it names the
+    /// service already, `VPCs`.
+    pub fn name(&self) -> String {
+        if self.title.starts_with(self.service) {
+            self.title.to_owned()
+        } else {
+            format!("{} {}", self.service, self.title)
+        }
+    }
+}
+
 pub const KINDS: &[KindInfo] = &[
     KindInfo {
         kind: Kind::Ec2Instances,
@@ -164,6 +176,275 @@ pub const KINDS: &[KindInfo] = &[
         // each read is a command on the server, visible in the SSM command history
         refresh_secs: Some(60),
         enter: Some(Action::ContainerLogs),
+        paid: false,
+    },
+    KindInfo {
+        kind: Kind::Ec2Snapshots,
+        service: "EC2",
+        title: "Snapshots",
+        aliases: &["snapshots", "snapshot", "snap"],
+        columns: &[
+            fill("NAME"),
+            column("ID", 22),
+            column("SIZE", 8),
+            column("STATE", 11),
+            column("STARTED", 12),
+            column("VOLUME", 21),
+            fill("DESCRIPTION"),
+        ],
+        top_level: true,
+        refresh_secs: Some(60),
+        enter: None,
+        paid: false,
+    },
+    KindInfo {
+        kind: Kind::Ec2Images,
+        service: "EC2",
+        title: "AMIs",
+        aliases: &["ami", "amis"],
+        columns: &[
+            fill("NAME"),
+            column("ID", 21),
+            column("STATE", 12),
+            column("CREATED", 12),
+            column("ARCH", 7),
+            fill("PLATFORM"),
+        ],
+        top_level: true,
+        refresh_secs: Some(60),
+        enter: None,
+        paid: false,
+    },
+    KindInfo {
+        kind: Kind::Ec2KeyPairs,
+        service: "EC2",
+        title: "Key Pairs",
+        aliases: &["key-pairs", "keypairs", "kp"],
+        columns: &[
+            fill("NAME"),
+            column("ID", 21),
+            column("TYPE", 7),
+            column("CREATED", 12),
+            fill("FINGERPRINT"),
+        ],
+        top_level: true,
+        refresh_secs: Some(300),
+        enter: None,
+        paid: false,
+    },
+    KindInfo {
+        kind: Kind::Ec2LaunchTemplates,
+        service: "EC2",
+        title: "Launch Templates",
+        aliases: &["lt", "launch-templates", "templates"],
+        columns: &[
+            fill("NAME"),
+            column("ID", 20),
+            column("DEFAULT", 7),
+            column("LATEST", 6),
+            column("CREATED", 12),
+            fill("CREATED BY"),
+        ],
+        top_level: true,
+        refresh_secs: Some(300),
+        enter: None,
+        paid: false,
+    },
+    KindInfo {
+        kind: Kind::Vpcs,
+        service: "VPC",
+        title: "VPCs",
+        aliases: &["vpc", "vpcs"],
+        columns: &[
+            fill("NAME"),
+            column("ID", 21),
+            column("CIDR", 18),
+            column("STATE", 9),
+            column("DEFAULT", 7),
+        ],
+        top_level: true,
+        refresh_secs: Some(60),
+        enter: None,
+        paid: false,
+    },
+    KindInfo {
+        kind: Kind::Subnets,
+        service: "VPC",
+        title: "Subnets",
+        aliases: &["subnets", "subnet"],
+        columns: &[
+            fill("NAME"),
+            column("ID", 24),
+            column("TYPE", 8),
+            column("CIDR", 18),
+            column("ZONE", 15),
+            column("FREE IPS", 8),
+            column("VPC", 21),
+        ],
+        top_level: true,
+        refresh_secs: Some(60),
+        enter: None,
+        paid: false,
+    },
+    KindInfo {
+        kind: Kind::RouteTables,
+        service: "VPC",
+        title: "Route Tables",
+        aliases: &["rt", "rtb", "route-tables"],
+        columns: &[
+            fill("NAME"),
+            column("ID", 21),
+            column("VPC", 21),
+            column("MAIN", 4),
+            column("SUBNETS", 7),
+            column("ROUTES", 6),
+        ],
+        top_level: true,
+        refresh_secs: Some(60),
+        enter: None,
+        paid: false,
+    },
+    KindInfo {
+        kind: Kind::Routes,
+        service: "VPC",
+        title: "Routes",
+        aliases: &["routes"],
+        columns: &[
+            fill("DESTINATION"),
+            fill("TARGET"),
+            column("STATE", 9),
+            column("PROPAGATED", 10),
+        ],
+        top_level: false,
+        refresh_secs: Some(60),
+        enter: None,
+        paid: false,
+    },
+    KindInfo {
+        kind: Kind::InternetGateways,
+        service: "VPC",
+        title: "Internet Gateways",
+        aliases: &["igw", "internet-gateways"],
+        columns: &[
+            fill("NAME"),
+            column("ID", 21),
+            column("STATE", 9),
+            column("VPC", 21),
+        ],
+        top_level: true,
+        refresh_secs: Some(60),
+        enter: None,
+        paid: false,
+    },
+    KindInfo {
+        kind: Kind::NatGateways,
+        service: "VPC",
+        title: "NAT Gateways",
+        aliases: &["nat", "natgw", "nat-gateways"],
+        columns: &[
+            fill("NAME"),
+            column("ID", 21),
+            column("STATE", 9),
+            column("TYPE", 7),
+            column("PUBLIC IP", 15),
+            column("SUBNET", 24),
+            column("VPC", 21),
+        ],
+        top_level: true,
+        refresh_secs: Some(60),
+        enter: None,
+        paid: false,
+    },
+    KindInfo {
+        kind: Kind::VpcEndpoints,
+        service: "VPC",
+        title: "Endpoints",
+        aliases: &["vpce", "endpoints", "vpc-endpoints"],
+        columns: &[
+            fill("NAME"),
+            column("ID", 22),
+            fill("SERVICE"),
+            column("TYPE", 9),
+            column("STATE", 10),
+            column("VPC", 21),
+        ],
+        top_level: true,
+        refresh_secs: Some(60),
+        enter: None,
+        paid: false,
+    },
+    KindInfo {
+        kind: Kind::NetworkAcls,
+        service: "VPC",
+        title: "Network ACLs",
+        aliases: &["nacl", "nacls", "acl", "network-acls"],
+        columns: &[
+            fill("NAME"),
+            column("ID", 21),
+            column("VPC", 21),
+            column("DEFAULT", 7),
+            column("SUBNETS", 7),
+        ],
+        top_level: true,
+        refresh_secs: Some(60),
+        enter: None,
+        paid: false,
+    },
+    KindInfo {
+        kind: Kind::NetworkAclRules,
+        service: "VPC",
+        title: "Rules",
+        aliases: &["nacl-rules"],
+        columns: &[
+            column("DIRECTION", 10),
+            column("RULE", 6),
+            column("PROTOCOL", 9),
+            column("PORTS", 12),
+            fill("SOURCE / DESTINATION"),
+            column("ACTION", 7),
+        ],
+        top_level: false,
+        refresh_secs: Some(60),
+        enter: None,
+        paid: false,
+    },
+    KindInfo {
+        kind: Kind::NetworkInterfaces,
+        service: "VPC",
+        title: "Network Interfaces",
+        aliases: &["eni", "enis", "network-interfaces"],
+        columns: &[
+            fill("DESCRIPTION"),
+            column("PRIVATE IP", 15),
+            column("ATTACHED TO", 19),
+            column("STATUS", 9),
+            column("ID", 21),
+            column("PUBLIC IP", 15),
+            column("TYPE", 12),
+            column("SUBNET", 24),
+        ],
+        top_level: true,
+        refresh_secs: Some(60),
+        enter: None,
+        paid: false,
+    },
+    KindInfo {
+        kind: Kind::PeeringConnections,
+        service: "VPC",
+        title: "Peering Connections",
+        aliases: &["peering", "pcx", "peering-connections"],
+        columns: &[
+            fill("NAME"),
+            column("STATUS", 18),
+            column("REQUESTER", 21),
+            column("ACCEPTER", 21),
+            column("ID", 21),
+            column("REQUESTER CIDR", 18),
+            column("ACCEPTER CIDR", 18),
+        ],
+        top_level: true,
+        refresh_secs: Some(60),
+        enter: None,
         paid: false,
     },
     KindInfo {
@@ -962,7 +1243,7 @@ pub fn suggestions(text: &str) -> Vec<&'static KindInfo> {
     let text = text.trim().to_lowercase();
     let mut scored: Vec<(u8, &KindInfo)> = top_level()
         .filter_map(|info| {
-            let title = format!("{} {}", info.service, info.title).to_lowercase();
+            let title = info.name().to_lowercase();
             let score = if text.is_empty() {
                 3
             } else if info.aliases.iter().any(|alias| *alias == text) {
@@ -1027,6 +1308,12 @@ pub fn list_of(
             Kind::IamAccessKeys,
             Scope::IamUser(item.id.clone()),
             format!("{} › Access Keys", item.name),
+        ),
+        // what is in a VPC
+        (Action::Open(list), Kind::Vpcs, _) => (
+            list,
+            Scope::Vpc(item.id.clone()),
+            format!("{} › {}", item.name, info(list).title),
         ),
         // a key: costs per value; a value: costs per service of what carries it
         (Action::Costs, Kind::TagKeys, _) => (
@@ -1177,6 +1464,30 @@ pub fn actions(kind: Kind, scope: &Scope, item: &Item) -> Vec<ActionSpec> {
             ActionSpec::new(Action::ContainerLogs, "logs", Effect::View).key('l'),
             ActionSpec::new(Action::ContainerShell, "shell", Effect::Terminal).key('s'),
         ],
+        Kind::Ec2Snapshots | Kind::Ec2Images | Kind::Ec2KeyPairs | Kind::Ec2LaunchTemplates => {
+            vec![]
+        }
+        // Enter opens the subnets; these are the other lists of a VPC
+        Kind::Vpcs => VPC_LISTS
+            .iter()
+            .map(|&(list, label, key)| {
+                let spec = ActionSpec::new(Action::Open(list), label, Effect::View);
+                match key {
+                    Some(key) => spec.key(key),
+                    None => spec,
+                }
+            })
+            .collect(),
+        Kind::Subnets
+        | Kind::RouteTables
+        | Kind::Routes
+        | Kind::InternetGateways
+        | Kind::NatGateways
+        | Kind::VpcEndpoints
+        | Kind::NetworkAcls
+        | Kind::NetworkAclRules
+        | Kind::NetworkInterfaces
+        | Kind::PeeringConnections => vec![],
         Kind::S3Buckets => vec![upload("")],
         Kind::S3Objects => {
             let prefix = match scope {
@@ -1459,6 +1770,19 @@ pub fn actions(kind: Kind, scope: &Scope, item: &Item) -> Vec<ActionSpec> {
     actions.push(copy);
     actions
 }
+
+/// The lists of one VPC its actions open, beside the subnets.
+const VPC_LISTS: [(Kind, &str, Option<char>); 9] = [
+    (Kind::RouteTables, "route tables", Some('t')),
+    (Kind::InternetGateways, "internet gateways", None),
+    (Kind::NatGateways, "NAT gateways", None),
+    (Kind::VpcEndpoints, "endpoints", None),
+    (Kind::NetworkAcls, "network ACLs", None),
+    (Kind::NetworkInterfaces, "network interfaces", None),
+    (Kind::PeeringConnections, "peering connections", None),
+    (Kind::Ec2SecurityGroups, "security groups", Some('s')),
+    (Kind::Ec2Instances, "instances", Some('i')),
+];
 
 const RECORD_VALUES: &str = "separated by commas; quote TXT values: \"v=spf1 -all\"";
 
@@ -1852,6 +2176,61 @@ mod tests {
         assert_eq!(
             list_of(Action::Costs, Kind::TagKeys, &Scope::Region, &key).map(|(kind, ..)| kind),
             Some(Kind::CostTagValues)
+        );
+    }
+
+    #[test]
+    fn the_actions_of_a_vpc_open_what_is_in_it() {
+        let vpc = Item::new("vpc-1", "shop", vec![]);
+        let specs = actions(Kind::Vpcs, &Scope::Region, &vpc);
+        let lists: Vec<(Kind, Scope, String)> = specs
+            .iter()
+            .filter_map(|spec| list_of(spec.action, Kind::Vpcs, &Scope::Region, &vpc))
+            .collect();
+        assert_eq!(lists.len(), specs.len() - 1, "all but copying the ID");
+        assert_eq!(
+            lists[0],
+            (
+                Kind::RouteTables,
+                Scope::Vpc("vpc-1".into()),
+                "shop › Route Tables".into()
+            )
+        );
+        assert!(
+            lists
+                .iter()
+                .all(|(_, scope, _)| *scope == Scope::Vpc("vpc-1".into()))
+        );
+        assert!(
+            lists.iter().any(|(kind, ..)| *kind == Kind::Ec2Instances),
+            "also what other services have in it"
+        );
+        // only a VPC has lists to open
+        let subnet = Item::new("subnet-1", "a", vec![]);
+        assert_eq!(
+            list_of(
+                Action::Open(Kind::RouteTables),
+                Kind::Subnets,
+                &Scope::Region,
+                &subnet
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn a_list_is_called_by_its_service_and_title() {
+        assert_eq!(info(Kind::Ec2Instances).name(), "EC2 Instances");
+        assert_eq!(info(Kind::Subnets).name(), "VPC Subnets");
+        assert_eq!(info(Kind::Vpcs).name(), "VPCs", "not VPC VPCs");
+        assert_eq!(by_alias("vpc").map(|info| info.kind), Some(Kind::Vpcs));
+        assert_eq!(
+            by_alias("nat").map(|info| info.kind),
+            Some(Kind::NatGateways)
+        );
+        assert!(
+            by_alias("routes").is_none(),
+            "routes belong to a route table"
         );
     }
 }

@@ -75,7 +75,7 @@ impl View {
 }
 
 /// The start page in groups, each with its kinds in order.
-pub const GROUPS: [(&str, &[Kind]); 7] = [
+pub const GROUPS: [(&str, &[Kind]); 8] = [
     (
         "Compute",
         &[
@@ -84,6 +84,9 @@ pub const GROUPS: [(&str, &[Kind]); 7] = [
             Kind::EcsClusters,
             Kind::EksClusters,
             Kind::EcrRepositories,
+            Kind::Ec2Images,
+            Kind::Ec2LaunchTemplates,
+            Kind::Ec2KeyPairs,
         ],
     ),
     (
@@ -91,6 +94,7 @@ pub const GROUPS: [(&str, &[Kind]); 7] = [
         &[
             Kind::S3Buckets,
             Kind::Ec2Volumes,
+            Kind::Ec2Snapshots,
             Kind::RdsInstances,
             Kind::DynamoTables,
             Kind::BackupVaults,
@@ -99,12 +103,22 @@ pub const GROUPS: [(&str, &[Kind]); 7] = [
     ),
     (
         "Network",
+        &[Kind::LoadBalancers, Kind::Distributions, Kind::Route53Zones],
+    ),
+    (
+        "VPC",
         &[
-            Kind::LoadBalancers,
-            Kind::Distributions,
-            Kind::Route53Zones,
-            Kind::Ec2SecurityGroups,
+            Kind::Vpcs,
+            Kind::Subnets,
+            Kind::RouteTables,
+            Kind::InternetGateways,
+            Kind::NatGateways,
+            Kind::VpcEndpoints,
+            Kind::PeeringConnections,
+            Kind::NetworkInterfaces,
             Kind::Ec2Addresses,
+            Kind::Ec2SecurityGroups,
+            Kind::NetworkAcls,
         ],
     ),
     ("Messaging", &[Kind::SqsQueues, Kind::SnsTopics]),
@@ -245,7 +259,7 @@ impl ListView {
             id,
             kind,
             scope,
-            title: title.unwrap_or_else(|| format!("{} {}", info.service, info.title)),
+            title: title.unwrap_or_else(|| info.name()),
             items: Vec::new(),
             next: None,
             loading: false,

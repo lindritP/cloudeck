@@ -262,7 +262,7 @@ pub(super) fn preview(app: &App, row: &ServiceRow, frame: &mut Frame, area: Rect
     let theme = app.theme;
     let info = catalog::info(row.kind);
     let mut title = vec![Span::styled(
-        format!(" {} {} ", info.service, info.title),
+        format!(" {} ", info.name()),
         Style::new().fg(theme.text).bold(),
     )];
     match (&row.page, row.loading) {

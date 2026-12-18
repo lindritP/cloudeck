@@ -1,0 +1,22 @@
+---
+source: crates/cloudeck/src/ui/tests.rs
+expression: draw(&mut app)
+---
+" ◆ cloudeck   acme-prod  ·  eu-central-1 Frankfurt  ·  1111-2222-3333                                 PROTECTED   DEMO  "
+" Services › VPCs                                                                                                        "
+"╭ Services ──────────────────────╮╭ Actions · shop ──────────────────────────────────╮─────────────────────────────────╮"
+"│   S3 Buckets                 3 ││                                                  │              STATE      DEFAULT │"
+"│   EC2 Volumes                5 ││ t  route tables                                  │.0.0/16       available  yes     │"
+"│   EC2 Snapshots              5 ││    internet gateways                             │0.0/16        available  no      │"
+"│   RDS Databases              2 ││    NAT gateways                                  │                                 │"
+"│   DynamoDB Tables            3 ││    endpoints                                     │                                 │"
+"│   Backup Vaults              2 ││    network ACLs                                  │                                 │"
+"│   Backup Jobs                4 ││    network interfaces                            │                                 │"
+"│ NETWORK                        ││    peering connections                           │                                 │"
+"│   ELB Load Balancers         2 ││ s  security groups                               │                                 │"
+"│   CloudFront Distributions   2 ││ i  instances                                     │                                 │"
+"│   Route 53 Hosted Zones      2 ││ y  copy ID                                       │                                 │"
+"│ VPC                            ││                                                  │                                 │"
+"│ › VPCs                       2 │╰──────────────────────────────────────────────────╯                                 │"
+"╰────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────────────╯"
+" enter run  j/k choose  esc close                                                                                       "

@@ -18,6 +18,25 @@ pub enum Kind {
     Ec2SecurityGroupRules,
     /// Docker containers on an instance, read through SSM.
     Ec2Containers,
+    /// EBS snapshots the account owns.
+    Ec2Snapshots,
+    /// AMIs the account owns.
+    Ec2Images,
+    Ec2KeyPairs,
+    Ec2LaunchTemplates,
+    Vpcs,
+    Subnets,
+    RouteTables,
+    /// The routes of one route table.
+    Routes,
+    InternetGateways,
+    NatGateways,
+    VpcEndpoints,
+    NetworkAcls,
+    /// The entries of one network ACL, inbound and outbound.
+    NetworkAclRules,
+    NetworkInterfaces,
+    PeeringConnections,
     S3Buckets,
     S3Objects,
     S3Versions,
@@ -88,6 +107,14 @@ pub enum Scope {
     SecurityGroup(String),
     /// Something on one instance, e.g. its containers.
     Instance(String),
+    /// What is in one VPC: its subnets, route tables, instances, …
+    Vpc(String),
+    /// What is in one subnet, e.g. its network interfaces.
+    Subnet(String),
+    /// One route table, for its routes.
+    RouteTable(String),
+    /// One network ACL, for its rules.
+    NetworkAcl(String),
     /// One folder of a bucket; `prefix` is empty or ends with `/`.
     Folder {
         bucket: String,
@@ -391,6 +418,8 @@ pub enum Action {
     CreateInvalidation,
     /// The costs of a tag: per value of a key, per service of a value.
     Costs,
+    /// Another list about this resource, e.g. the route tables of a VPC.
+    Open(Kind),
     /// Puts the ID into the clipboard.
     CopyId,
 }

@@ -1,0 +1,14 @@
+---
+source: crates/cloudeck/src/ui/tests.rs
+expression: "draw_sized(&mut list(\"vpce\"), 150, 10)"
+---
+" ◆ cloudeck   acme-prod  ·  eu-central-1 Frankfurt  ·  1111-2222-3333                                                               PROTECTED   DEMO  "
+" Services › VPC Endpoints                                                                                                                             "
+"╭ Services ──────────────────────╮╭ VPC Endpoints 3 ─────────────────────────────────────────────────────────────────────────────────────────────────╮"
+"│   VPC Subnets                8 ││ NAME                  ID                      SERVICE               TYPE       STATE       VPC                   │"
+"│   VPC Route Tables           4 ││ shop-s3               vpce-0d3m0000000000001  s3                    Gateway    available   vpc-0d3m00000000001   │"
+"│   VPC Internet Gateways      2 ││ shop-ssm              vpce-0d3m0000000000002  ssm                   Interface  available   vpc-0d3m00000000001   │"
+"│   VPC NAT Gateways           1 ││ shop-ecr              vpce-0d3m0000000000003  ecr.dkr               Interface  pending     vpc-0d3m00000000001   │"
+"│ › VPC Endpoints              3 ││                                                                                                                  │"
+"╰────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
+" d details  a actions  space mark  C CLI  / filter  o sort  esc back                                                                                  "

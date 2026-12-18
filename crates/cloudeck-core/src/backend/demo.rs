@@ -7,6 +7,8 @@ use std::{
 use async_trait::async_trait;
 use jiff::{SignedDuration, Timestamp};
 
+mod ec2;
+
 use super::{Backend, BackendError, Handover, Identity, Tail, aws::container_item};
 use crate::{
     catalog,
@@ -39,7 +41,7 @@ const INSTANCES: [Instance; 4] = [
         kind: "t4g.small",
         zone: "eu-central-1a",
         public_ip: "203.0.113.10",
-        private_ip: "172.31.14.15",
+        private_ip: "172.31.11.83",
         launched_hours: 24 * 47,
         groups: &["sg-0web00000000001", "sg-0ssm00000000003"],
     },
@@ -299,6 +301,19 @@ impl DemoBackend {
                 ],
             )
             .state("free"),
+            // the NAT gateway's: associated, but with no instance
+            Item::new(
+                ec2::nat_allocation(),
+                "shop-nat-a",
+                vec![
+                    Cell::text("shop-nat-a"),
+                    Cell::text(ec2::NAT_PUBLIC_IP),
+                    Cell::muted(ec2::nat_allocation()),
+                    Cell::empty(),
+                    Cell::muted(ec2::NAT_PRIVATE_IP),
+                ],
+            )
+            .state("associated"),
         ]
     }
 
@@ -315,7 +330,7 @@ impl DemoBackend {
                     vec![
                         Cell::text(*name),
                         Cell::muted(*id),
-                        Cell::muted("vpc-0d3m00000000001"),
+                        Cell::muted(ec2::SHOP),
                         Cell::number(inbound.to_string(), inbound),
                         Cell::number(outbound.to_string(), outbound),
                         Cell::muted(*description),
@@ -1694,7 +1709,7 @@ impl DemoBackend {
     fn targets(&self, group: &str) -> Vec<Item> {
         if group.contains("/shop-api/") {
             return vec![
-                elb::target_item("172.31.14.15", Some(8080), "eu-central-1a", "healthy", ""),
+                elb::target_item("172.31.11.83", Some(8080), "eu-central-1a", "healthy", ""),
                 elb::target_item(
                     "172.31.22.40",
                     Some(8080),
@@ -2067,6 +2082,12 @@ impl Backend for DemoBackend {
             return Ok(Page::default());
         }
         let items = match (kind, scope) {
+            // all the instances and security groups are in one VPC
+            (Kind::Ec2Instances | Kind::Ec2SecurityGroups, Scope::Vpc(_))
+                if !ec2::has_instances(scope) =>
+            {
+                Vec::new()
+            }
             (Kind::Ec2Instances, _) => self.instances(),
             (Kind::Ec2Volumes, _) => self.volumes(),
             (Kind::Ec2Addresses, _) => self.addresses(),
@@ -2133,11 +2154,8 @@ impl Backend for DemoBackend {
             (Kind::TaggedResources, Scope::Tag { key, value }) => {
                 self.tagged(key, value.as_deref())
             }
-            _ => {
-                return Err(BackendError::Other(format!(
-                    "the demo has no {kind:?} here"
-                )));
-            }
+            _ => ec2::list(kind, scope, self.now())
+                .ok_or_else(|| BackendError::Other(format!("the demo has no {kind:?} here")))?,
         };
         Ok(Page { items, next: None })
     }
@@ -2152,6 +2170,9 @@ impl Backend for DemoBackend {
         self.wait().await;
         if kind == Kind::DynamoItems {
             return Ok(dynamodb::item_details(item));
+        }
+        if let Some(sections) = ec2::details(kind, item, self.now()) {
+            return Ok(Details { sections });
         }
         let mut sections = cell_details(kind, item).sections;
         if matches!(kind, Kind::IamPolicies | Kind::IamAttachedPolicies) {
@@ -2577,6 +2598,9 @@ mod tests {
             Kind::EksClusters,
             Kind::LoadBalancers,
             Kind::Distributions,
+            Kind::Vpcs,
+            Kind::RouteTables,
+            Kind::NetworkAcls,
         ] {
             let (mut kind, mut scope) = (top, Scope::Region);
             // e.g. load balancer → target groups → targets
@@ -2601,6 +2625,291 @@ mod tests {
                 (kind, scope) = (below, below_scope);
             }
         }
+    }
+
+    async fn items(demo: &DemoBackend, kind: Kind, scope: &Scope) -> Vec<Item> {
+        let page = demo.list(&target(), kind, scope, None).await;
+        page.unwrap_or_else(|error| panic!("{kind:?}: {error}"))
+            .items
+    }
+
+    fn column(items: &[Item], index: usize) -> Vec<&str> {
+        items
+            .iter()
+            .map(|item| item.cells[index].text.as_str())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn the_actions_of_a_vpc_list_what_is_in_it() {
+        let demo = demo();
+        let vpcs = items(&demo, Kind::Vpcs, &Scope::Region).await;
+        assert_eq!(column(&vpcs, 0), ["shop", "intranet"]);
+        let count = |vpc: usize| {
+            let (demo, vpc) = (&demo, &vpcs[vpc]);
+            async move {
+                let mut counts = Vec::new();
+                for spec in catalog::actions(Kind::Vpcs, &Scope::Region, vpc) {
+                    let Some((kind, scope, _)) =
+                        catalog::list_of(spec.action, Kind::Vpcs, &Scope::Region, vpc)
+                    else {
+                        continue;
+                    };
+                    let items = items(demo, kind, &scope).await;
+                    for item in &items {
+                        assert_eq!(item.cells.len(), catalog::info(kind).columns.len());
+                    }
+                    counts.push((kind, items.len()));
+                }
+                counts
+            }
+        };
+        assert_eq!(
+            count(0).await,
+            [
+                (Kind::RouteTables, 3),
+                (Kind::InternetGateways, 1),
+                (Kind::NatGateways, 1),
+                (Kind::VpcEndpoints, 3),
+                (Kind::NetworkAcls, 2),
+                (Kind::NetworkInterfaces, 11),
+                (Kind::PeeringConnections, 1),
+                (Kind::Ec2SecurityGroups, 3),
+                (Kind::Ec2Instances, 4),
+            ]
+        );
+        assert_eq!(
+            count(1).await,
+            [
+                (Kind::RouteTables, 1),
+                (Kind::InternetGateways, 0),
+                (Kind::NatGateways, 0),
+                (Kind::VpcEndpoints, 0),
+                (Kind::NetworkAcls, 1),
+                (Kind::NetworkInterfaces, 1),
+                (Kind::PeeringConnections, 1),
+                (Kind::Ec2SecurityGroups, 0),
+                (Kind::Ec2Instances, 0),
+            ],
+            "the peering connection is in both"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_subnets_of_the_demo_are_what_their_routes_make_them() {
+        let demo = demo();
+        let subnets = items(&demo, Kind::Subnets, &Scope::Region).await;
+        let kinds: Vec<(&str, &str)> = subnets
+            .iter()
+            .map(|subnet| (subnet.cells[0].text.as_str(), subnet.cells[2].text.as_str()))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                ("shop-public-a", "public"),
+                ("shop-public-b", "public"),
+                ("shop-public-c", "public"),
+                ("shop-private-a", "private"),
+                ("shop-private-b", "private"),
+                ("shop-data-a", "isolated"),
+                ("intranet-a", "isolated"),
+                ("intranet-b", "isolated"),
+            ]
+        );
+        let of_the_shop = items(&demo, Kind::Subnets, &Scope::Vpc(ec2::SHOP.into())).await;
+        assert_eq!(of_the_shop.len(), 6);
+        // every instance has a network interface with its address, in the subnet of its zone
+        let instances = items(&demo, Kind::Ec2Instances, &Scope::Region).await;
+        for instance in &instances {
+            let zone = &instance.cells[4].text;
+            let subnet = subnets
+                .iter()
+                .find(|subnet| subnet.cells[4].text == *zone)
+                .unwrap();
+            let Some((Kind::NetworkInterfaces, scope)) = &subnet.open else {
+                panic!("a subnet opens its network interfaces");
+            };
+            let interfaces = items(&demo, Kind::NetworkInterfaces, scope).await;
+            let own = interfaces
+                .iter()
+                .find(|interface| interface.cells[2].text == instance.id)
+                .unwrap_or_else(|| panic!("{} has no network interface", instance.name));
+            assert_eq!(own.cells[1].text, instance.cells[6].text);
+        }
+        // the free addresses are what the network interfaces leave
+        assert_eq!(
+            column(&subnets, 5),
+            ["4087", "4089", "4090", "4090", "4089", "250", "250", "251"]
+        );
+    }
+
+    #[tokio::test]
+    async fn routes_and_acl_rules_of_the_demo() {
+        let demo = demo();
+        let tables = items(&demo, Kind::RouteTables, &Scope::Region).await;
+        let private = tables
+            .iter()
+            .find(|table| table.name == "shop-private")
+            .unwrap();
+        let (kind, scope) = private.open.clone().unwrap();
+        let routes = items(&demo, kind, &scope).await;
+        assert_eq!(
+            column(&routes, 0),
+            ["172.31.0.0/16", "0.0.0.0/0", "10.20.0.0/16", "pl-6ea54007"]
+        );
+        assert_eq!(column(&routes, 1)[0], "local");
+        assert!(column(&routes, 1)[1].starts_with("nat-"));
+        let intranet = tables
+            .iter()
+            .find(|table| table.name == "intranet")
+            .unwrap();
+        let (kind, scope) = intranet.open.clone().unwrap();
+        let routes = items(&demo, kind, &scope).await;
+        assert_eq!(
+            routes.last().unwrap().cells[2].text,
+            "blackhole",
+            "to a peering connection that is gone"
+        );
+        let acls = items(&demo, Kind::NetworkAcls, &Scope::Region).await;
+        let data = acls.iter().find(|acl| acl.name == "shop-data").unwrap();
+        let (kind, scope) = data.open.clone().unwrap();
+        let rules = items(&demo, kind, &scope).await;
+        assert_eq!(column(&rules, 1), ["100", "110", "*", "100", "110", "*"]);
+        assert_eq!(rules[0].name, "in 100 tcp 5432 172.31.48.0/20 allow");
+        // the details of both are what the list shows
+        let details = demo
+            .describe(&target(), kind, &scope, &rules[0])
+            .await
+            .unwrap();
+        assert_eq!(details.sections[0].title, "Rule");
+        assert_eq!(
+            details.sections[0].fields[4],
+            ("Source / destination".into(), "172.31.48.0/20".into())
+        );
+    }
+
+    #[tokio::test]
+    async fn the_details_of_the_network_are_made_like_the_real_ones() {
+        let demo = demo();
+        let field = |details: &Details, section: &str, label: &str| {
+            details
+                .sections
+                .iter()
+                .find(|candidate| candidate.title == section)
+                .and_then(|section| {
+                    section
+                        .fields
+                        .iter()
+                        .find(|(name, _)| name == label)
+                        .map(|(_, value)| value.clone())
+                })
+        };
+        let first = |kind: Kind, name: &'static str| {
+            let demo = &demo;
+            async move {
+                let items = items(demo, kind, &Scope::Region).await;
+                let item = items
+                    .into_iter()
+                    .find(|item| item.name == name)
+                    .unwrap_or_else(|| panic!("{kind:?} {name}"));
+                demo.describe(&target(), kind, &Scope::Region, &item)
+                    .await
+                    .unwrap()
+            }
+        };
+        let subnet = first(Kind::Subnets, "shop-public-a").await;
+        assert_eq!(field(&subnet, "Routing", "Type").as_deref(), Some("public"));
+        assert_eq!(
+            field(&subnet, "Routing", "Route table").as_deref(),
+            Some("rtb-0d3m0000000000001 (the main one of the VPC)")
+        );
+        assert_eq!(
+            field(&subnet, "Routing", "Default route").as_deref(),
+            Some("igw-0d3m0000000000001")
+        );
+        assert_eq!(
+            field(&subnet, "Tags", "Project").as_deref(),
+            Some("acme-shop")
+        );
+        let private = first(Kind::Subnets, "shop-private-b").await;
+        assert_eq!(
+            field(&private, "Routing", "Route table").as_deref(),
+            Some("rtb-0d3m0000000000002")
+        );
+        let vpc = first(Kind::Vpcs, "shop").await;
+        assert_eq!(field(&vpc, "VPC", "CIDR").as_deref(), Some("172.31.0.0/16"));
+        assert_eq!(field(&vpc, "VPC", "More CIDRs"), None);
+        assert_eq!(field(&vpc, "VPC", "DNS hostnames").as_deref(), Some("yes"));
+        let nat = first(Kind::NatGateways, "shop-nat-a").await;
+        assert_eq!(
+            field(&nat, "Addresses", "203.0.113.20").as_deref(),
+            Some("172.31.5.10, eipalloc-0d3m0000000000003, eni-0d3m0000000000005")
+        );
+        let acl = first(Kind::NetworkAcls, "shop-data").await;
+        assert_eq!(
+            field(&acl, "Inbound rules", "100").as_deref(),
+            Some("tcp 5432 172.31.48.0/20 allow")
+        );
+        assert_eq!(
+            field(&acl, "Outbound rules", "*").as_deref(),
+            Some("all all 0.0.0.0/0 deny")
+        );
+        let template = first(Kind::Ec2LaunchTemplates, "shop-web").await;
+        assert_eq!(
+            field(&template, "Default version", "Instance type").as_deref(),
+            Some("t4g.small")
+        );
+        assert_eq!(
+            field(&template, "Default version", "User data").as_deref(),
+            Some("set")
+        );
+        let image = first(Kind::Ec2Images, "shop-web-base").await;
+        assert_eq!(
+            field(&image, "Volumes", "/dev/xvda").as_deref(),
+            Some("snap-0d3m0000000000001 30 GiB gp3 encrypted")
+        );
+        assert_eq!(
+            field(&image, "AMI", "Created").as_deref(),
+            Some("2026-11-10 12:00 UTC")
+        );
+    }
+
+    #[tokio::test]
+    async fn what_the_demo_makes_instances_from_fits_them() {
+        let demo = demo();
+        let snapshots = items(&demo, Kind::Ec2Snapshots, &Scope::Region).await;
+        let volumes = items(&demo, Kind::Ec2Volumes, &Scope::Region).await;
+        for snapshot in &snapshots {
+            let volume = &snapshot.cells[5].text;
+            assert!(
+                volumes.iter().any(|candidate| candidate.id == *volume),
+                "{volume} is no volume of the demo"
+            );
+        }
+        assert_eq!(snapshots[0].cells[3].text, "pending 42%");
+        // an AMI is made of a snapshot there is
+        let images = items(&demo, Kind::Ec2Images, &Scope::Region).await;
+        for image in &images {
+            let details = demo
+                .describe(&target(), Kind::Ec2Images, &Scope::Region, image)
+                .await
+                .unwrap();
+            let volume = &details.sections[1].fields[0].1;
+            assert!(
+                snapshots
+                    .iter()
+                    .any(|snapshot| volume.starts_with(&snapshot.id)),
+                "{volume}"
+            );
+        }
+        // the Elastic IP of the NAT gateway is one of the account's
+        let nat = &items(&demo, Kind::NatGateways, &Scope::Region).await[0];
+        let addresses = items(&demo, Kind::Ec2Addresses, &Scope::Region).await;
+        assert!(
+            addresses
+                .iter()
+                .any(|address| address.cells[1].text == nat.cells[4].text)
+        );
     }
 
     #[tokio::test]

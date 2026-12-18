@@ -901,7 +901,19 @@ fn render_command(app: &mut App, command: &CommandLine, frame: &mut Frame, area:
     if shown > 0 {
         lines.push(Line::default());
     }
-    for (index, info) in suggestions.iter().take(shown).enumerate() {
+    // the aliases start in one column, right of the longest name
+    let names: Vec<String> = suggestions
+        .iter()
+        .take(shown)
+        .map(|info| info.name())
+        .collect();
+    let name_width = names
+        .iter()
+        .map(|name| name.chars().count())
+        .max()
+        .unwrap_or_default()
+        + 2;
+    for (index, (info, name)) in suggestions.iter().zip(names).enumerate() {
         let selected = index == command.selected;
         let style = if selected {
             theme.selection
@@ -914,10 +926,7 @@ fn render_command(app: &mut App, command: &CommandLine, frame: &mut Frame, area:
                     if selected { " › " } else { "   " },
                     Style::new().fg(theme.accent),
                 ),
-                Span::styled(
-                    format!("{:<22}", format!("{} {}", info.service, info.title)),
-                    Style::new().fg(theme.text),
-                ),
+                Span::styled(format!("{name:<name_width$}"), Style::new().fg(theme.text)),
                 Span::styled(info.aliases.join(", "), Style::new().fg(theme.muted)),
             ])
             .style(style),
