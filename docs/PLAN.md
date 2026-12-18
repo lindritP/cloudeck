@@ -77,7 +77,7 @@ crates/cloudeck/          the TUI
 | 0.6 | Tag views with costs per tag, compare, polish and speed | done; nothing was measured slow, so speed waits for a case |
 | 1.0 | README with GIF, Homebrew | done: `brew install cloudeck` works from the tap in this repository |
 | 1.1 | Focus border; DynamoDB, SQS, SNS, EKS, load balancers, Secrets Manager, CloudFront | done |
-| 1.2 | AWS CLI commands for everything cloudeck does (`C`, confirmation, action log); VPC; the rest of EC2 | done, also read against a real account; not released yet |
+| 1.2 | AWS CLI commands for everything cloudeck does (`C`, confirmation, action log); VPC; the rest of EC2 | done, also read against a real account |
 
 ## Decisions of 0.5
 

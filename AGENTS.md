@@ -15,12 +15,12 @@ log), speed and looks.
 The plan, the decisions behind it and the phases are in [docs/PLAN.md](docs/PLAN.md); keep it up to date. The README
 describes what works for users.
 
-**Status:** v1.1 released; it added DynamoDB, SQS, SNS, EKS, load balancers, Secrets Manager and
-CloudFront to EC2, S3, Lambda, CloudWatch Logs with Live Tail, ECR, SSM, IAM, RDS, ECS, Route 53, AWS Backup and
-Cost Explorer (cached on disk: every request costs 1 cent), tags across services (`:tag Key=value`, costs per tag with
-`$`), compare two resources (`space` marks, `=` compares). Released through GitHub releases and a Homebrew tap in this
-repository (`Formula/`, written by the release workflow); not on crates.io. 1.2, not released yet, adds the AWS CLI
-commands (`C`), VPC and the rest of EC2 (snapshots, AMIs, launch templates, key pairs).
+**Status:** v1.2 released; it added the AWS CLI commands of what cloudeck does (`C`, and in the confirmation and the
+action log), VPC and the rest of EC2 (snapshots, AMIs, launch templates, key pairs) to EC2, S3, Lambda, CloudWatch
+Logs with Live Tail, ECR, SSM, IAM, RDS, ECS, Route 53, AWS Backup, Cost Explorer (cached on disk: every request costs
+1 cent), DynamoDB, SQS, SNS, EKS, load balancers, Secrets Manager and CloudFront, tags across services
+(`:tag Key=value`, costs per tag with `$`) and comparing two resources (`space` marks, `=` compares). Released through
+GitHub releases and a Homebrew tap in this repository (`Formula/`, written by the release workflow); not on crates.io.
 
 ## Working with the owner
 
