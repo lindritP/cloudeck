@@ -20,7 +20,10 @@ use ratatui::{
 };
 
 use crate::{
-    app::{ActionMenu, App, CommandLine, Confirm, Form, NoticeKind, Output, Overlay, Status, View},
+    app::{
+        ActionMenu, App, CommandLine, Commands, Confirm, Form, NoticeKind, Output, Overlay, Shown,
+        Status, View,
+    },
     picker::Picker,
     theme::Theme,
 };
@@ -102,6 +105,7 @@ pub fn render(app: &mut App, frame: &mut Frame) {
         Some(Overlay::Actions(menu)) => render_menu(app, menu, frame, area),
         Some(Overlay::Form(form)) => render_form(app, form, frame, area),
         Some(Overlay::Output(output)) => render_output(app, output, frame, area),
+        Some(Overlay::Commands(commands)) => render_commands(app, commands, frame, area),
         None => {}
     }
     app.overlay = overlay;
@@ -458,6 +462,11 @@ fn render_footer(app: &App, frame: &mut Frame, area: Rect) {
             add("y", "copy");
             add("esc", "close");
         }
+        (Some(Overlay::Commands(_)), _) => {
+            add("j/k", "choose");
+            add("y", "copy");
+            add("esc", "close");
+        }
         (Some(Overlay::Form(_)), _) => {
             add("tab", "next field");
             add("enter", "next / run");
@@ -516,6 +525,7 @@ fn render_footer(app: &App, frame: &mut Frame, area: Rect) {
                 Some(marked) if marked.kind == list.kind => add("=", "compare with the marked one"),
                 _ => add("space", "mark"),
             }
+            add("C", "CLI");
             add("/", "filter");
             add("o", "sort");
             add("esc", "back");
@@ -529,6 +539,7 @@ fn render_footer(app: &App, frame: &mut Frame, area: Rect) {
             add("j/k", "scroll");
             add("J", "JSON");
             add("a", "actions");
+            add("C", "CLI");
             add("esc", "back");
         }
         (None, View::Logs(logs)) if logs.editing => {
@@ -551,6 +562,7 @@ fn render_footer(app: &App, frame: &mut Frame, area: Rect) {
                 add("h", "further back");
             }
             add("w", "wrap");
+            add("C", "CLI");
             add("esc", if logs.live { "end" } else { "back" });
         }
     }
@@ -660,7 +672,7 @@ fn logo(theme: &Theme, width: usize) -> Vec<Line<'static>> {
 
 fn render_help(app: &mut App, scroll: &mut u16, frame: &mut Frame, area: Rect) {
     let theme = app.theme;
-    const WIDTH: u16 = 72;
+    const WIDTH: u16 = 74;
     let rows: &[(&str, &str)] = &[
         ("Moving around", ""),
         (":", "jump to a list: :ec2, :sg, :s3 … (tab completes)"),
@@ -682,12 +694,13 @@ fn render_help(app: &mut App, scroll: &mut u16, frame: &mut Frame, area: Rect) {
         ("Logs", ""),
         (
             "/",
-            "filter: a CloudWatch filter pattern, or text in container logs",
+            "filter: a CloudWatch pattern, or text in container logs",
         ),
         ("h", "read further back (CloudWatch)"),
         ("G / w", "follow new lines / wrap long lines"),
         ("r", "read again"),
         ("Anywhere", ""),
+        ("C", "what the view shows and does, as AWS CLI commands"),
         ("P / R", "profile / region (or click them in the header)"),
         ("L", "log in (SSO profiles, runs aws sso login)"),
         ("b", "side bar beside every view, on / off"),
@@ -721,7 +734,10 @@ fn render_help(app: &mut App, scroll: &mut u16, frame: &mut Frame, area: Rect) {
             ))
         } else {
             Line::from(vec![
-                Span::styled(format!("   {key:<9}"), Style::new().fg(theme.accent).bold()),
+                Span::styled(
+                    format!("   {key:<10}"),
+                    Style::new().fg(theme.accent).bold(),
+                ),
                 Span::styled(*action, Style::new().fg(theme.text)),
             ])
         }
@@ -803,6 +819,15 @@ fn render_confirm(app: &mut App, confirm: &Confirm, frame: &mut Frame, area: Rec
         .flat_map(|line| wrap(line, text_width))
         .map(|line| Line::from(Span::styled(line, Style::new().fg(theme.text))))
         .collect();
+    if let Some(command) = &confirm.command {
+        // the question below has to stay on screen: at most two lines for a yes, three for a name, the borders
+        let room = usize::from(area.height).saturating_sub(lines.len() + 8);
+        let command = shorten(command_lines(&theme, command, text_width), room);
+        if !command.is_empty() {
+            lines.push(Line::default());
+            lines.extend(command);
+        }
+    }
     lines.push(Line::default());
     match &confirm.confirmation {
         Confirmation::YesNo => lines.push(Line::from(vec![
@@ -1046,6 +1071,134 @@ fn render_output(app: &mut App, output: &mut Output, frame: &mut Frame, area: Re
             .block(block),
         popup,
     );
+}
+
+/// The commands of the view, each below what it does; the selected one stays on screen.
+fn render_commands(app: &mut App, commands: &mut Commands, frame: &mut Frame, area: Rect) {
+    let theme = app.theme;
+    let popup = centered(
+        area,
+        area.width.saturating_sub(8).min(110),
+        area.height.saturating_sub(4),
+    );
+    app.areas.overlay = popup;
+    frame.render_widget(Clear, popup);
+    let block = Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(Style::new().fg(theme.accent))
+        .title(Line::from(" AWS CLI ").fg(theme.text).bold())
+        .title_bottom(
+            Line::from(Span::styled(
+                " y copies the selected command ",
+                Style::new().fg(theme.muted),
+            ))
+            .right_aligned(),
+        )
+        .padding(Padding::new(1, 1, 1, 0));
+    let inner = block.inner(popup);
+    let width = usize::from(inner.width);
+    let muted =
+        |text: &str| Line::from(Span::styled(text.to_owned(), Style::new().fg(theme.muted)));
+    let mut lines = vec![muted(
+        "  cloudeck uses the AWS SDK; these commands do the same with the AWS CLI.",
+    )];
+    if commands
+        .rows
+        .iter()
+        .any(|row| row.command.line.contains("'<"))
+    {
+        lines.push(muted(
+            "  <…> stands for what is typed or looked up when the action runs.",
+        ));
+    }
+    let mut selected = 0..0;
+    for (index, row) in commands.rows.iter().enumerate() {
+        lines.push(Line::default());
+        let start = lines.len();
+        let chosen = index == commands.selected;
+        let color = match row.risk {
+            Some(cloudeck_core::guard::Risk::Destructive) => theme.danger,
+            Some(cloudeck_core::guard::Risk::Change) => theme.warning,
+            None => theme.accent,
+        };
+        lines.push(Line::from(vec![
+            Span::styled(
+                if chosen { "› " } else { "  " },
+                Style::new().fg(theme.accent).bold(),
+            ),
+            Span::styled(row.label.clone(), Style::new().fg(color).bold()),
+        ]));
+        for mut line in command_lines(&theme, &row.command, width.saturating_sub(2)) {
+            line.spans.insert(0, Span::raw("  "));
+            lines.push(line);
+        }
+        if chosen {
+            selected = start..lines.len();
+            // the highlight across the window, not only behind the text
+            for line in &mut lines[start..] {
+                let rest = width.saturating_sub(line.width());
+                line.spans.push(Span::raw(" ".repeat(rest)));
+                *line = std::mem::take(line).style(theme.selection);
+            }
+        }
+    }
+    let height = usize::from(inner.height);
+    let mut scroll = usize::from(commands.scroll);
+    if selected.end > scroll + height {
+        scroll = selected.end - height;
+    }
+    // a command longer than the window shows its start; the first one comes with the lines above it
+    scroll = scroll.min(if commands.selected == 0 {
+        0
+    } else {
+        selected.start
+    });
+    scroll = scroll.min(lines.len().saturating_sub(height));
+    commands.scroll = scroll as u16;
+    frame.render_widget(
+        Paragraph::new(lines)
+            .scroll((commands.scroll, 0))
+            .block(block),
+        popup,
+    );
+}
+
+/// A command as a shell shows it: `$` and the line, continued below itself, then what to know about it.
+pub(super) fn command_lines(theme: &Theme, command: &Shown, width: usize) -> Vec<Line<'static>> {
+    let room = width.saturating_sub(2);
+    let mut lines: Vec<Line> = wrap(&command.line, room)
+        .into_iter()
+        .enumerate()
+        .map(|(index, part)| {
+            Line::from(vec![
+                Span::styled(
+                    if index == 0 { "$ " } else { "  " },
+                    Style::new().fg(theme.muted),
+                ),
+                Span::styled(part, Style::new().fg(theme.text)),
+            ])
+        })
+        .collect();
+    if let Some(note) = &command.note {
+        lines.extend(wrap(note, room).into_iter().map(|part| {
+            Line::from(Span::styled(
+                format!("  {part}"),
+                Style::new().fg(theme.muted),
+            ))
+        }));
+    }
+    lines
+}
+
+/// At most `room` of `lines`; what is cut shows as `…`.
+fn shorten(mut lines: Vec<Line<'static>>, room: usize) -> Vec<Line<'static>> {
+    if lines.len() > room {
+        lines.truncate(room.saturating_sub(1));
+        if room > 0 {
+            lines.push(Line::from("  …"));
+        }
+    }
+    lines
 }
 
 /// A rectangle of at most `width` × `height` in the middle of `area`.

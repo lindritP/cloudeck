@@ -19,4 +19,4 @@ expression: draw(&mut app)
 "│ NETWORK                        ││                                                                                    │"
 "│ › ELB Load Balancers         2 ││                                                                                    │"
 "╰────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────────────╯"
-" d details  a actions  space mark  / filter  o sort  esc back                                                           "
+" d details  a actions  space mark  C CLI  / filter  o sort  esc back                                                    "

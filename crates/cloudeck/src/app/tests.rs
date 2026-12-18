@@ -734,6 +734,8 @@ fn stopping_on_a_protected_profile_needs_the_name_typed() {
             .iter()
             .any(|line| line.contains("i-0a1b2c3d4e5f60001"))
     );
+    let command = "aws ec2 stop-instances --instance-ids i-0a1b2c3d4e5f60001 --profile prod --region eu-central-1";
+    assert_eq!(confirm.command.as_ref().unwrap().line, command);
 
     keys(&mut app, "shop-web-");
     assert!(key(&mut app, KeyCode::Enter).is_empty());
@@ -759,6 +761,7 @@ fn stopping_on_a_protected_profile_needs_the_name_typed() {
     assert_eq!(entry.action, "stop");
     assert_eq!(entry.target, "EC2 instances i-0a1b2c3d4e5f60001");
     assert_eq!(entry.outcome, "ok: Stopping shop-web-1");
+    assert_eq!(entry.command.as_deref(), Some(command));
     assert_eq!(list_requests(&effects).len(), 1, "the list is read again");
     assert_eq!(app.notice.as_ref().unwrap().text, "Stopping shop-web-1");
 }
@@ -1325,4 +1328,301 @@ fn marking_and_comparing() {
     // a new account forgets the mark
     app.run_command("profile staging").unwrap();
     assert_eq!(app.marked, None);
+}
+
+// ---------- 1.2: AWS CLI commands ----------
+
+fn top_commands(app: &App) -> &Commands {
+    match &app.overlay {
+        Some(Overlay::Commands(commands)) => commands,
+        other => panic!("not the commands: {other:?}"),
+    }
+}
+
+#[test]
+fn c_shows_the_view_as_aws_cli_commands_and_copies_one() {
+    let mut app = instances(Options::default());
+    assert!(keys(&mut app, "C").is_empty(), "nothing is asked of AWS");
+    let commands = top_commands(&app);
+    let labels: Vec<&str> = commands.rows.iter().map(|row| row.label.as_str()).collect();
+    assert_eq!(
+        labels,
+        [
+            "EC2 Instances",
+            "details of shop-web-1",
+            "shell",
+            "containers",
+            "reboot",
+            "stop",
+            "terminate"
+        ],
+        "copying the ID is no AWS CLI command"
+    );
+    assert_eq!(
+        commands.rows[0].command.line,
+        "aws ec2 describe-instances --profile prod --region eu-central-1"
+    );
+    assert_eq!(
+        commands.rows[5].risk,
+        Some(cloudeck_core::guard::Risk::Destructive)
+    );
+    keys(&mut app, "jjjjj");
+    assert_eq!(
+        keys(&mut app, "y"),
+        [Effect::Copy(
+            "aws ec2 stop-instances --instance-ids i-0a1b2c3d4e5f60001 --profile prod --region eu-central-1"
+                .into()
+        )]
+    );
+    assert!(app.overlay.is_some(), "stays open for the next one");
+    keys(&mut app, "GG");
+    assert_eq!(top_commands(&app).selected, 6);
+    key(&mut app, KeyCode::Esc);
+    assert!(app.overlay.is_none());
+
+    // the details show the same without the list
+    keys(&mut app, "d");
+    keys(&mut app, "C");
+    assert_eq!(
+        top_commands(&app).rows[0].label,
+        "details of shop-web-1",
+        "{:?}",
+        top_commands(&app).rows
+    );
+    assert_eq!(top_commands(&app).rows.len(), 6);
+}
+
+#[test]
+fn commands_go_to_the_region_of_the_bucket_and_name_the_logs_as_read() {
+    let mut app = connected(Options::default());
+    keys(&mut app, "C");
+    assert_eq!(
+        top_commands(&app).rows[0].command.line,
+        "aws ec2 describe-instances --profile prod --region eu-central-1",
+        "the list the start page would open"
+    );
+    key(&mut app, KeyCode::Esc);
+
+    let effects = app.run_command("s3").unwrap();
+    answer(&mut app, &effects);
+    select(&mut app, "acme-logs-archive");
+    let effects = key(&mut app, KeyCode::Enter);
+    answer(&mut app, &effects);
+    keys(&mut app, "C");
+    assert_eq!(
+        top_commands(&app).rows[0].command.line,
+        "aws s3api list-objects-v2 --bucket acme-logs-archive --delimiter / --profile prod --region us-east-1"
+    );
+    key(&mut app, KeyCode::Esc);
+
+    let mut app = log_groups();
+    keys(&mut app, "l");
+    keys(&mut app, "h");
+    keys(&mut app, "/ERROR");
+    key(&mut app, KeyCode::Enter);
+    keys(&mut app, "C");
+    let rows = &top_commands(&app).rows;
+    assert_eq!(rows.len(), 1);
+    assert!(
+        rows[0]
+            .command
+            .line
+            .ends_with("--since 3h --filter-pattern ERROR --profile prod --region eu-central-1"),
+        "{}",
+        rows[0].command.line
+    );
+}
+
+#[test]
+fn the_costs_command_is_shown_but_nothing_is_asked_for_it() {
+    let mut app = connected(Options::default());
+    let effects = app.run_command("costs").unwrap();
+    answer(&mut app, &effects);
+    let effects = keys(&mut app, "C");
+    assert!(effects.is_empty(), "looking at the command costs nothing");
+    let commands = top_commands(&app);
+    assert!(
+        commands.rows[0]
+            .command
+            .line
+            .starts_with("aws ce get-cost-and-usage --time-period Start=2025-12-01,End=2026-12-01")
+    );
+    assert!(
+        commands.rows[0]
+            .command
+            .note
+            .as_deref()
+            .unwrap()
+            .contains("1 cent")
+    );
+    assert!(
+        commands
+            .rows
+            .iter()
+            .all(|row| !row.label.starts_with("details")),
+        "raw JSON of costs would be another request"
+    );
+}
+
+#[test]
+fn a_secret_value_shows_neither_in_the_question_nor_in_the_log() {
+    let mut app = connected(Options::default());
+    let effects = app.run_command("ssm").unwrap();
+    answer(&mut app, &effects);
+    select(&mut app, "/acme-shop/prod/DB_PASSWORD");
+    key(&mut app, KeyCode::Char('a'));
+    let Some(Overlay::Actions(menu)) = &app.overlay else {
+        panic!("the menu");
+    };
+    let put = menu
+        .specs
+        .iter()
+        .position(|spec| spec.action == Action::PutValue)
+        .unwrap();
+    for _ in 0..put {
+        key(&mut app, KeyCode::Down);
+    }
+    key(&mut app, KeyCode::Enter);
+    keys(&mut app, "hunter2");
+    key(&mut app, KeyCode::Enter);
+    let Some(Overlay::Confirm(confirm)) = &app.overlay else {
+        panic!("asks first");
+    };
+    assert!(confirm.lines.contains(&"New value: •••••••".to_owned()));
+    let command = confirm.command.clone().unwrap().line;
+    assert_eq!(
+        command,
+        "aws ssm put-parameter --name /acme-shop/prod/DB_PASSWORD --value 'file://<file with the new value>' \
+         --overwrite --profile prod --region eu-central-1"
+    );
+    assert!(
+        confirm.command.as_ref().unwrap().note.is_some(),
+        "says why there is a file"
+    );
+    let effects = keys(&mut app, "y");
+    let [(view, Request::Act(pending))] = requests(&effects)[..] else {
+        panic!("runs: {effects:?}");
+    };
+    assert_eq!(pending.inputs, ["hunter2"], "the backend gets the value");
+    let effects = app.update(Msg::Fetched {
+        generation: app.generation,
+        view,
+        response: Box::new(Response::Act {
+            pending: pending.clone(),
+            result: Ok(Outcome::message("Changed")),
+        }),
+    });
+    let Some(Effect::Record(entry)) = effects.first() else {
+        panic!("logged: {effects:?}");
+    };
+    assert_eq!(entry.command.as_deref(), Some(command.as_str()));
+    assert!(!format!("{entry:?}").contains("hunter2"));
+}
+
+/// What a key led to, to compare two ways of starting the same action.
+fn trace(app: &App, effects: Vec<Effect>) -> (Vec<Effect>, usize, &'static str, Option<String>) {
+    let overlay = match &app.overlay {
+        None => "none",
+        Some(Overlay::Form(_)) => "form",
+        Some(Overlay::Confirm(_)) => "confirm",
+        Some(Overlay::Actions(_)) => "menu",
+        Some(_) => "another window",
+    };
+    (
+        effects,
+        app.views.len(),
+        overlay,
+        app.notice.as_ref().map(|notice| notice.text.clone()),
+    )
+}
+
+#[test]
+fn the_key_of_an_action_does_what_the_menu_does() {
+    // a list of `kind` with only `item`, or its details; the start page stays uncounted, that takes long
+    let open = |kind: Kind, item: &Item, details: bool| {
+        let mut app = app(Options {
+            profile_arg: Some("prod".into()),
+            ..Options::default()
+        });
+        app.start();
+        app.update(Msg::Identity {
+            generation: 1,
+            result: Ok(identity()),
+        });
+        let effects = app.open_list(kind, Scope::Region, None);
+        let view = app.view().id();
+        assert!(!effects.is_empty() || cloudeck_core::catalog::info(kind).paid);
+        app.update(Msg::Fetched {
+            generation: app.generation,
+            view,
+            response: Box::new(Response::List {
+                kind,
+                continued: false,
+                result: Ok(Page {
+                    items: vec![item.clone()],
+                    next: None,
+                }),
+            }),
+        });
+        if details {
+            keys(&mut app, "d");
+        }
+        app
+    };
+    let states = [
+        "",
+        "running",
+        "stopped",
+        "available",
+        "associated",
+        "latest",
+        "SecureString",
+        "Active",
+        "simple",
+        "RUNNING",
+        "FIFO",
+        "rotating",
+    ];
+    let mut seen = std::collections::HashSet::new();
+    for info in cloudeck_core::catalog::KINDS {
+        for state in states {
+            let item = Item::new("x", "x", vec![])
+                .state(state)
+                .logs(LogSource::CloudWatch {
+                    group: "/ecs/api".into(),
+                    stream: None,
+                })
+                .shell(Shell::Task {
+                    cluster: "c".into(),
+                    task: "x".into(),
+                    container: "api".into(),
+                });
+            let specs = cloudeck_core::catalog::actions(info.kind, &Scope::Region, &item);
+            for (index, spec) in specs.iter().enumerate() {
+                let Some(shortcut) = spec.key else { continue };
+                if !seen.insert((info.kind, spec.action)) {
+                    continue;
+                }
+                for details in [false, true] {
+                    let mut by_key = open(info.kind, &item, details);
+                    let effects = key(&mut by_key, KeyCode::Char(shortcut));
+                    let mut by_menu = open(info.kind, &item, details);
+                    keys(&mut by_menu, "a");
+                    for _ in 0..index {
+                        key(&mut by_menu, KeyCode::Down);
+                    }
+                    let chosen = key(&mut by_menu, KeyCode::Enter);
+                    assert_eq!(
+                        trace(&by_key, effects),
+                        trace(&by_menu, chosen),
+                        "{shortcut} for {:?} of {:?}: a view takes that key before the action gets it",
+                        spec.action,
+                        info.kind
+                    );
+                }
+            }
+        }
+    }
+    assert!(seen.contains(&(Kind::EksClusters, Action::UpdateKubeconfig)));
+    assert!(seen.len() > 30, "{}", seen.len());
 }

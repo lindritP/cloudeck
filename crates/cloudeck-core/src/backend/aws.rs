@@ -14,7 +14,7 @@ use jiff::{SignedDuration, Timestamp};
 
 use super::{Backend, BackendError, Handover, Identity, Tail};
 use crate::{
-    catalog,
+    catalog, cli,
     errors::Errors,
     host,
     model::{LogLine, LogSource, Outcome, Shell, Target},
@@ -28,7 +28,7 @@ use crate::{
 };
 
 /// How long a script on an instance may take before cloudeck gives up waiting.
-const COMMAND_WAIT: Duration = Duration::from_secs(50);
+const COMMAND_WAIT: Duration = Duration::from_secs(host::SCRIPT_SECONDS);
 const COMMAND_POLL: Duration = Duration::from_millis(700);
 
 /// Talks to AWS with the credentials of the user's profiles.
@@ -174,8 +174,10 @@ impl AwsBackend {
         cluster: &str,
     ) -> Result<Outcome, BackendError> {
         let output = tokio::process::Command::new("aws")
-            .args(["eks", "update-kubeconfig", "--name", cluster])
-            .args(["--profile", &target.profile, "--region", &target.region])
+            .args(cli::with_target(
+                &cli::update_kubeconfig(cluster).args,
+                target,
+            ))
             .env("AWS_PAGER", "")
             .output()
             .await
@@ -215,7 +217,7 @@ impl AwsBackend {
             .parameters("commands", vec![script.to_owned()])
             .parameters("executionTimeout", vec![COMMAND_WAIT.as_secs().to_string()])
             .comment(comment)
-            .timeout_seconds(60)
+            .timeout_seconds(host::DELIVERY_SECONDS)
             .send()
             .await
             .map_err(|error| errors.sdk(error))?;
@@ -289,7 +291,7 @@ impl AwsBackend {
                 target,
                 instance,
                 host::CONTAINERS_SCRIPT,
-                "cloudeck: containers",
+                host::CONTAINERS_COMMENT,
             )
             .await?;
         let containers = host::parse_containers(&output).map_err(BackendError::Other)?;
@@ -616,18 +618,11 @@ impl Backend for AwsBackend {
                 .map_err(|error| BackendError::Other(error.to_string()));
         }
         let target = Self::scoped(target, scope);
-        let args = catalog::raw_command(kind, scope, item)
+        let command = cli::resource(kind, scope, item)
             .ok_or_else(|| BackendError::Other("there is no raw JSON for this".into()))?;
         let output = tokio::process::Command::new("aws")
-            .args(&args)
-            .args([
-                "--profile",
-                &target.profile,
-                "--region",
-                &target.region,
-                "--output",
-                "json",
-            ])
+            .args(cli::with_target(&command.args, &target))
+            .args(["--output", "json"])
             .env("AWS_PAGER", "")
             .output()
             .await
@@ -859,7 +854,7 @@ impl Backend for AwsBackend {
                 let script =
                     host::logs_script(container, since.as_deref()).map_err(BackendError::Other)?;
                 let output = self
-                    .run_script(target, instance, &script, "cloudeck: logs")
+                    .run_script(target, instance, &script, host::LOGS_COMMENT)
                     .await?;
                 Ok(host::parse_logs(&output))
             }
@@ -897,91 +892,14 @@ impl Backend for AwsBackend {
         }
         Handover::Run {
             program: "aws".into(),
-            args: shell_args(target, shell),
+            args: cli::with_target(&cli::shell(shell).args, target),
         }
     }
-}
-
-/// The arguments of `aws` for a shell: Session Manager on an instance, or ECS Exec into a container.
-fn shell_args(target: &Target, shell: &Shell) -> Vec<String> {
-    let mut args: Vec<String> = match shell {
-        Shell::Instance { id, command } => {
-            let mut args: Vec<String> = ["ssm", "start-session", "--target", id]
-                .map(Into::into)
-                .into();
-            if let Some(command) = command {
-                args.extend([
-                    "--document-name".into(),
-                    "AWS-StartInteractiveCommand".into(),
-                    "--parameters".into(),
-                    serde_json::json!({ "command": [command] }).to_string(),
-                ]);
-            }
-            args
-        }
-        Shell::Task {
-            cluster,
-            task,
-            container,
-        } => [
-            "ecs",
-            "execute-command",
-            "--cluster",
-            cluster,
-            "--task",
-            task,
-            "--container",
-            container,
-            "--interactive",
-            "--command",
-            "/bin/sh",
-        ]
-        .map(Into::into)
-        .into(),
-    };
-    args.extend([
-        "--profile".into(),
-        target.profile.clone(),
-        "--region".into(),
-        target.region.clone(),
-    ]);
-    args
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn shells_through_session_manager_and_ecs_exec() {
-        let target = Target {
-            profile: "p".into(),
-            region: "eu-central-1".into(),
-        };
-        let args = shell_args(
-            &target,
-            &Shell::Instance {
-                id: "i-1".into(),
-                command: Some("sudo docker exec -it web sh".into()),
-            },
-        );
-        assert!(args.windows(2).any(|pair| pair == ["--target", "i-1"]));
-        assert!(args.contains(&r#"{"command":["sudo docker exec -it web sh"]}"#.to_owned()));
-        let args = shell_args(
-            &target,
-            &Shell::Task {
-                cluster: "c".into(),
-                task: "t".into(),
-                container: "api".into(),
-            },
-        );
-        assert_eq!(args[..2], ["ecs", "execute-command"]);
-        assert!(args.windows(2).any(|pair| pair == ["--container", "api"]));
-        assert!(
-            args.windows(2)
-                .any(|pair| pair == ["--region", "eu-central-1"])
-        );
-    }
 
     #[test]
     fn buckets_are_asked_in_their_region() {

@@ -19,4 +19,4 @@ expression: draw(&mut app)
 "│   Backup Vaults              2 ││                                                                                    │"
 "│   Backup Jobs                4 ││                                                                                    │"
 "╰────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────────────╯"
-" d details  a actions  space mark  / filter  o sort  esc back                                                           "
+" d details  a actions  space mark  C CLI  / filter  o sort  esc back                                                    "

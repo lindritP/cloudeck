@@ -21,6 +21,9 @@ pub struct Entry {
     pub target: String,
     /// `ok`, or `failed: <reason>`
     pub outcome: String,
+    /// The AWS CLI command that does the same; secret values are left out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
 }
 
 impl Entry {
@@ -39,7 +42,13 @@ impl Entry {
             action: action.to_owned(),
             target: target.to_owned(),
             outcome: String::new(),
+            command: None,
         }
+    }
+
+    pub fn command(mut self, command: Option<String>) -> Self {
+        self.command = command;
+        self
     }
 
     pub fn succeeded(mut self) -> Self {
@@ -109,7 +118,10 @@ mod tests {
             "i-0abc",
         );
         log.record(&entry.clone().succeeded()).unwrap();
-        log.record(&entry.failed("timeout")).unwrap();
+        let command =
+            "aws ec2 stop-instances --instance-ids i-0abc --profile prod --region eu-central-1";
+        log.record(&entry.command(Some(command.into())).failed("timeout"))
+            .unwrap();
 
         let text = fs::read_to_string(log.path()).unwrap();
         let lines: Vec<serde_json::Value> = text
@@ -121,6 +133,8 @@ mod tests {
         assert_eq!(lines[0]["account"], "111122223333");
         assert_eq!(lines[0]["outcome"], "ok");
         assert_eq!(lines[1]["outcome"], "failed: timeout");
+        assert_eq!(lines[0].get("command"), None);
+        assert_eq!(lines[1]["command"], command);
         assert!(lines[0]["time"].as_str().unwrap().ends_with('Z'));
     }
 

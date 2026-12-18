@@ -437,6 +437,8 @@ fn help() {
         .to_string()
         .replace(version, &"x".repeat(version.len()));
     insta::assert_snapshot!(screen);
+    keys(&mut app, &"j".repeat(40));
+    insta::assert_snapshot!("help_scrolled_to_the_end", draw_sized(&mut app, 100, 26));
 }
 
 #[test]
@@ -473,6 +475,16 @@ fn small_terminals_do_not_panic() {
     let mut with_details = list("ec2");
     keys(&mut with_details, "d");
     apps.push(with_details);
+    let mut with_commands = list("ec2");
+    keys(&mut with_commands, "CG");
+    apps.push(with_commands);
+    let mut with_question = list("sg");
+    keys(&mut with_question, "a");
+    for _ in 0..6 {
+        key(&mut with_question, KeyCode::Enter);
+    }
+    assert!(matches!(with_question.overlay, Some(Overlay::Confirm(_))));
+    apps.push(with_question);
     for app in &mut apps {
         for (width, height) in [(1, 1), (10, 3), (30, 8), (60, 15)] {
             draw_sized(app, width, height);
@@ -755,4 +767,42 @@ fn secrets() {
 #[test]
 fn cloudfront_distributions() {
     insta::assert_snapshot!(draw(&mut list("cloudfront")));
+}
+
+// ---------- 1.2: AWS CLI commands ----------
+
+#[test]
+fn commands_of_an_instance() {
+    let mut app = list("ec2");
+    keys(&mut app, "Cjj");
+    insta::assert_snapshot!(draw_sized(&mut app, 120, 34));
+}
+
+#[test]
+fn commands_follow_the_selection_in_a_small_window() {
+    let mut app = list("sg");
+    keys(&mut app, "CG");
+    insta::assert_snapshot!(draw_sized(&mut app, 100, 16));
+}
+
+#[test]
+fn the_question_stays_on_screen_below_a_long_command() {
+    let mut app = list("sg");
+    keys(&mut app, "a");
+    // the menu, then the five fields of a rule
+    for _ in 0..6 {
+        key(&mut app, KeyCode::Enter);
+    }
+    insta::assert_snapshot!("confirm_with_a_long_command", draw_sized(&mut app, 100, 24));
+    insta::assert_snapshot!(
+        "confirm_with_a_long_command_cut",
+        draw_sized(&mut app, 100, 14)
+    );
+}
+
+#[test]
+fn costs_show_their_command_with_what_a_request_costs() {
+    let mut app = list("costs");
+    keys(&mut app, "C");
+    insta::assert_snapshot!(draw_sized(&mut app, 120, 14));
 }

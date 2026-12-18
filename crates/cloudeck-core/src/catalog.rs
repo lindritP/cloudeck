@@ -1,8 +1,10 @@
-//! The kinds of resources cloudeck knows: their names, aliases, columns, actions and the AWS CLI call for their raw
-//! JSON. Adding a kind starts here.
+//! The kinds of resources cloudeck knows: their names, aliases, columns and actions, and where the actions lead.
+//! Adding a kind starts here; its AWS CLI commands are in [`crate::cli`].
 
 use crate::{
     guard::Risk,
+    host,
+    model::{LogSource, Shell},
     resource::{Action, ActionSpec, Effect, Item, Kind, Scope},
 };
 
@@ -1008,297 +1010,96 @@ pub fn nothing_here(kind: Kind, scope: &Scope) -> String {
     }
 }
 
-/// The arguments for `aws` that print the resource's raw JSON, without profile, region and output format.
-pub fn raw_command(kind: Kind, scope: &Scope, item: &Item) -> Option<Vec<String>> {
-    let args: Vec<&str> = match (kind, scope) {
-        (Kind::Ec2Instances, _) => vec!["ec2", "describe-instances", "--instance-ids", &item.id],
-        (Kind::Ec2Volumes, _) => vec!["ec2", "describe-volumes", "--volume-ids", &item.id],
-        (Kind::Ec2Addresses, _) => vec!["ec2", "describe-addresses", "--allocation-ids", &item.id],
-        (Kind::Ec2SecurityGroups, _) => {
-            vec!["ec2", "describe-security-groups", "--group-ids", &item.id]
-        }
-        (Kind::Ec2SecurityGroupRules, _) => {
-            vec![
-                "ec2",
-                "describe-security-group-rules",
-                "--security-group-rule-ids",
-                &item.id,
-            ]
-        }
-        (Kind::S3Buckets, _) => vec!["s3api", "get-bucket-location", "--bucket", &item.id],
-        (Kind::S3Objects, Scope::Folder { bucket, .. }) if !item.id.ends_with('/') => {
-            vec![
-                "s3api",
-                "head-object",
-                "--bucket",
-                bucket,
-                "--key",
-                &item.id,
-            ]
-        }
-        (Kind::S3Versions, Scope::Object { bucket, key, .. }) => vec![
-            "s3api",
-            "head-object",
-            "--bucket",
-            bucket,
-            "--key",
-            key,
-            "--version-id",
-            &item.id,
-        ],
-        (Kind::LambdaFunctions, _) => vec![
-            "lambda",
-            "get-function-configuration",
-            "--function-name",
-            &item.id,
-        ],
-        (Kind::LambdaVersions, Scope::Function(function)) => vec![
-            "lambda",
-            "get-function-configuration",
-            "--function-name",
-            function,
-            "--qualifier",
-            &item.id,
-        ],
-        (Kind::LogGroups, _) => vec![
-            "logs",
-            "describe-log-groups",
-            "--log-group-name-prefix",
-            &item.id,
-        ],
-        (Kind::LogStreams, Scope::LogGroup(group)) => vec![
-            "logs",
-            "describe-log-streams",
-            "--log-group-name",
-            group,
-            "--log-stream-name-prefix",
-            &item.id,
-        ],
-        (Kind::EcrRepositories, _) => vec![
-            "ecr",
-            "describe-repositories",
-            "--repository-names",
-            &item.id,
-        ],
-        (Kind::EcrImages, Scope::Repository(repository)) => {
-            return Some(
-                [
-                    "ecr",
-                    "describe-images",
-                    "--repository-name",
-                    repository,
-                    "--image-ids",
-                ]
-                .into_iter()
-                .map(ToOwned::to_owned)
-                .chain([format!("imageDigest={}", item.id)])
-                .collect(),
-            );
-        }
-        // without decryption: a SecureString shows as cipher text
-        (Kind::SsmParameters, _) => vec!["ssm", "get-parameter", "--name", &item.id],
-        (Kind::SsmDocuments, _) => vec!["ssm", "describe-document", "--name", &item.id],
-        (Kind::SsmCommands, _) => vec![
-            "ssm",
-            "get-command-invocation",
-            "--command-id",
-            &item.id,
-            "--instance-id",
-            item.state.as_deref()?,
-        ],
-        (Kind::IamUsers, _) => vec!["iam", "get-user", "--user-name", &item.id],
-        (Kind::IamRoles, _) => vec!["iam", "get-role", "--role-name", &item.id],
-        (Kind::IamPolicies, _) => vec!["iam", "get-policy", "--policy-arn", &item.id],
-        (Kind::IamAttachedPolicies, Scope::IamUser(user))
-            if item.state.as_deref() == Some("inline") =>
-        {
-            vec![
-                "iam",
-                "get-user-policy",
-                "--user-name",
-                user,
-                "--policy-name",
-                &item.id,
-            ]
-        }
-        (Kind::IamAttachedPolicies, Scope::IamRole(role))
-            if item.state.as_deref() == Some("inline") =>
-        {
-            vec![
-                "iam",
-                "get-role-policy",
-                "--role-name",
-                role,
-                "--policy-name",
-                &item.id,
-            ]
-        }
-        (Kind::IamAttachedPolicies, _) => vec!["iam", "get-policy", "--policy-arn", &item.id],
-        (Kind::IamAccessKeys, _) => vec![
-            "iam",
-            "get-access-key-last-used",
-            "--access-key-id",
-            &item.id,
-        ],
-        (Kind::RdsInstances, _) => vec![
-            "rds",
-            "describe-db-instances",
-            "--db-instance-identifier",
-            &item.id,
-        ],
-        (Kind::RdsSnapshots, _) => vec![
-            "rds",
-            "describe-db-snapshots",
-            "--db-snapshot-identifier",
-            &item.id,
-        ],
-        (Kind::EcsClusters, _) => vec![
-            "ecs",
-            "describe-clusters",
-            "--include",
-            "SETTINGS",
-            "STATISTICS",
-            "TAGS",
-            "--clusters",
-            &item.id,
-        ],
-        (Kind::EcsServices, Scope::Cluster(cluster)) => vec![
-            "ecs",
-            "describe-services",
-            "--cluster",
-            cluster,
-            "--services",
-            &item.id,
-        ],
-        (Kind::EcsTasks, Scope::Service { cluster, .. }) => vec![
-            "ecs",
-            "describe-tasks",
-            "--cluster",
-            cluster,
-            "--tasks",
-            &item.id,
-        ],
-        (Kind::Route53Zones, _) => vec!["route53", "get-hosted-zone", "--id", &item.id],
-        (Kind::Route53Records, Scope::Zone(zone)) => {
-            let record = RecordId::parse(&item.id);
-            let mut args = vec![
-                "route53",
-                "list-resource-record-sets",
-                "--hosted-zone-id",
-                zone,
-                "--start-record-name",
-                record.name,
-                "--start-record-type",
-                record.kind,
-                "--max-items",
-                "1",
-            ];
-            if let Some(set) = record.set {
-                args.extend(["--start-record-identifier", set]);
-            }
-            args
-        }
-        (Kind::BackupVaults, _) => vec![
-            "backup",
-            "describe-backup-vault",
-            "--backup-vault-name",
-            &item.id,
-        ],
-        (Kind::BackupRecoveryPoints, Scope::Vault(vault)) => vec![
-            "backup",
-            "describe-recovery-point",
-            "--backup-vault-name",
-            vault,
-            "--recovery-point-arn",
-            &item.id,
-        ],
-        (Kind::BackupJobs, _) => vec!["backup", "describe-backup-job", "--backup-job-id", &item.id],
-        (Kind::DynamoTables, _) => vec!["dynamodb", "describe-table", "--table-name", &item.id],
-        // the ID is the item's key in DynamoDB JSON
-        (Kind::DynamoItems, Scope::Table(table)) => vec![
-            "dynamodb",
-            "get-item",
-            "--table-name",
-            table,
-            "--key",
-            &item.id,
-        ],
-        (Kind::SqsQueues, _) => vec![
-            "sqs",
-            "get-queue-attributes",
-            "--attribute-names",
-            "All",
-            "--queue-url",
-            &item.id,
-        ],
-        (Kind::SnsTopics, _) => vec!["sns", "get-topic-attributes", "--topic-arn", &item.id],
-        // a pending subscription has no ARN yet
-        (Kind::SnsSubscriptions, _) if item.id.starts_with("arn:") => vec![
-            "sns",
-            "get-subscription-attributes",
-            "--subscription-arn",
-            &item.id,
-        ],
-        (Kind::EksClusters, _) => vec!["eks", "describe-cluster", "--name", &item.id],
-        (Kind::EksNodeGroups, Scope::EksCluster(cluster)) => vec![
-            "eks",
-            "describe-nodegroup",
-            "--cluster-name",
-            cluster,
-            "--nodegroup-name",
-            &item.id,
-        ],
-        (Kind::LoadBalancers, _) => vec![
-            "elbv2",
-            "describe-load-balancers",
-            "--load-balancer-arns",
-            &item.id,
-        ],
-        (Kind::TargetGroups, _) => vec![
-            "elbv2",
-            "describe-target-groups",
-            "--target-group-arns",
-            &item.id,
-        ],
-        (Kind::Targets, Scope::TargetGroup(group)) => {
-            // `i-0abc:80` → `Id=i-0abc,Port=80`
-            let target = match item.id.rsplit_once(':') {
-                Some((id, port)) => format!("Id={id},Port={port}"),
-                None => format!("Id={}", item.id),
-            };
-            return Some(
-                [
-                    "elbv2",
-                    "describe-target-health",
-                    "--target-group-arn",
-                    group,
-                    "--targets",
-                    &target,
-                ]
-                .map(ToOwned::to_owned)
-                .to_vec(),
-            );
-        }
-        (Kind::Secrets, _) => vec!["secretsmanager", "describe-secret", "--secret-id", &item.id],
-        (Kind::Distributions, _) => vec!["cloudfront", "get-distribution", "--id", &item.id],
-        (Kind::Invalidations, Scope::Distribution(distribution)) => vec![
-            "cloudfront",
-            "get-invalidation",
-            "--distribution-id",
-            distribution,
-            "--id",
-            &item.id,
-        ],
-        (Kind::TaggedResources, _) => vec![
-            "resourcegroupstaggingapi",
-            "get-resources",
-            "--resource-arn-list",
-            &item.id,
-        ],
-        // every Cost Explorer request costs a cent: no raw JSON on a keypress
+/// The list an action opens and what the breadcrumbs call it, e.g. the containers of an instance.
+pub fn list_of(
+    action: Action,
+    kind: Kind,
+    scope: &Scope,
+    item: &Item,
+) -> Option<(Kind, Scope, String)> {
+    Some(match (action, kind, scope) {
+        (Action::Containers, ..) => (
+            Kind::Ec2Containers,
+            Scope::Instance(item.id.clone()),
+            format!("{} › Containers", item.name),
+        ),
+        (Action::AccessKeys, ..) => (
+            Kind::IamAccessKeys,
+            Scope::IamUser(item.id.clone()),
+            format!("{} › Access Keys", item.name),
+        ),
+        // a key: costs per value; a value: costs per service of what carries it
+        (Action::Costs, Kind::TagKeys, _) => (
+            Kind::CostTagValues,
+            Scope::CostTag(item.id.clone()),
+            format!("costs of {}", item.id),
+        ),
+        (Action::Costs, Kind::TagValues, Scope::TagKey(key)) => (
+            Kind::CostServices,
+            Scope::Tag {
+                key: key.clone(),
+                value: Some(item.id.clone()),
+            },
+            format!("costs of {key}={}", item.id),
+        ),
+        (
+            Action::Costs,
+            Kind::TaggedResources,
+            Scope::Tag {
+                key,
+                value: Some(value),
+            },
+        ) => (
+            Kind::CostServices,
+            scope.clone(),
+            format!("costs of {key}={value}"),
+        ),
+        (Action::Costs, Kind::TaggedResources, Scope::Tag { key, value: None }) => (
+            Kind::CostTagValues,
+            Scope::CostTag(key.clone()),
+            format!("costs of {key}"),
+        ),
         _ => return None,
-    };
-    Some(args.into_iter().map(ToOwned::to_owned).collect())
+    })
+}
+
+/// Where the logs come from that an action shows.
+pub fn logs_of(action: Action, scope: &Scope, item: &Item) -> Option<LogSource> {
+    match (action, scope) {
+        (Action::ContainerLogs, Scope::Instance(instance)) => Some(LogSource::Container {
+            instance: instance.clone(),
+            container: item.id.clone(),
+        }),
+        // e.g. a function or a task knows where its logs are
+        (Action::Events, _) => Some(item.logs.clone().unwrap_or_else(|| match scope {
+            Scope::LogGroup(group) => LogSource::CloudWatch {
+                group: group.clone(),
+                stream: Some(item.id.clone()),
+            },
+            _ => LogSource::CloudWatch {
+                group: item.id.clone(),
+                stream: None,
+            },
+        })),
+        _ => None,
+    }
+}
+
+/// Where the shell of an action goes; `None` for a container whose name cannot go into a command as it is.
+pub fn shell_of(action: Action, scope: &Scope, item: &Item) -> Option<Shell> {
+    match (&item.shell, action, scope) {
+        (Some(shell), ..) => Some(shell.clone()),
+        (None, Action::ContainerShell, Scope::Instance(instance)) => host::is_safe_name(&item.id)
+            .then(|| Shell::Instance {
+                id: instance.clone(),
+                command: Some(format!("sudo docker exec -it {} sh", item.id)),
+            }),
+        (None, Action::Shell, _) => Some(Shell::Instance {
+            id: item.id.clone(),
+            command: None,
+        }),
+        _ => None,
+    }
 }
 
 /// The region a request about `scope` has to go to; S3 buckets live in their own.
@@ -1608,7 +1409,7 @@ pub fn actions(kind: Kind, scope: &Scope, item: &Item) -> Vec<ActionSpec> {
         Kind::SnsSubscriptions => vec![],
         // changes ~/.kube/config, nothing in AWS
         Kind::EksClusters => vec![
-            ActionSpec::new(Action::UpdateKubeconfig, "add to kubeconfig", Effect::Api).key('k'),
+            ActionSpec::new(Action::UpdateKubeconfig, "add to kubeconfig", Effect::Api).key('u'),
         ],
         Kind::EksNodeGroups => vec![
             ActionSpec::new(Action::SetDesiredCount, "change desired size", Effect::Api)
@@ -1849,7 +1650,7 @@ mod tests {
         for info in KINDS.iter().filter(|info| info.paid) {
             assert_eq!(info.refresh_secs, None, "{:?}", info.kind);
             let item = Item::new("2026-11", "Nov 2026", vec![]);
-            assert_eq!(raw_command(info.kind, &Scope::Region, &item), None);
+            assert_eq!(crate::cli::resource(info.kind, &Scope::Region, &item), None);
         }
     }
 
@@ -1977,28 +1778,80 @@ mod tests {
     }
 
     #[test]
-    fn raw_json_of_objects_but_not_of_folders() {
+    fn buckets_are_asked_in_their_own_region() {
         let scope = Scope::Folder {
             bucket: "b".into(),
             region: "eu-west-1".into(),
             prefix: "docs/".into(),
         };
-        let file = Item::new("docs/a.pdf", "a.pdf", vec![]);
+        assert_eq!(region_of(&scope, "eu-central-1"), "eu-west-1");
+        assert_eq!(region_of(&Scope::Region, "eu-central-1"), "eu-central-1");
+    }
+
+    #[test]
+    fn actions_know_the_list_the_logs_and_the_shell_they_lead_to() {
+        let instance = Item::new("i-1", "web", vec![]).state("running");
         assert_eq!(
-            raw_command(Kind::S3Objects, &scope, &file).unwrap(),
-            [
-                "s3api",
-                "head-object",
-                "--bucket",
-                "b",
-                "--key",
-                "docs/a.pdf"
-            ]
+            list_of(
+                Action::Containers,
+                Kind::Ec2Instances,
+                &Scope::Region,
+                &instance
+            ),
+            Some((
+                Kind::Ec2Containers,
+                Scope::Instance("i-1".into()),
+                "web › Containers".into()
+            ))
         );
         assert_eq!(
-            raw_command(Kind::S3Objects, &scope, &Item::new("docs/x/", "x/", vec![])),
+            list_of(Action::Stop, Kind::Ec2Instances, &Scope::Region, &instance),
             None
         );
-        assert_eq!(region_of(&scope, "eu-central-1"), "eu-west-1");
+        assert_eq!(
+            shell_of(Action::Shell, &Scope::Region, &instance),
+            Some(Shell::Instance {
+                id: "i-1".into(),
+                command: None
+            })
+        );
+        let on_instance = Scope::Instance("i-1".into());
+        let container = Item::new("shop-api-1", "shop-api-1", vec![]);
+        assert_eq!(
+            shell_of(Action::ContainerShell, &on_instance, &container),
+            Some(Shell::Instance {
+                id: "i-1".into(),
+                command: Some("sudo docker exec -it shop-api-1 sh".into())
+            })
+        );
+        let unsafe_name = Item::new("a; rm -rf /", "a", vec![]);
+        assert_eq!(
+            shell_of(Action::ContainerShell, &on_instance, &unsafe_name),
+            None
+        );
+        assert_eq!(
+            logs_of(Action::ContainerLogs, &on_instance, &container),
+            Some(LogSource::Container {
+                instance: "i-1".into(),
+                container: "shop-api-1".into()
+            })
+        );
+        let stream = Item::new("2026/11/30/[$LATEST]abc", "abc", vec![]);
+        assert_eq!(
+            logs_of(
+                Action::Events,
+                &Scope::LogGroup("/shop/api".into()),
+                &stream
+            ),
+            Some(LogSource::CloudWatch {
+                group: "/shop/api".into(),
+                stream: Some("2026/11/30/[$LATEST]abc".into())
+            })
+        );
+        let key = Item::new("Project", "Project", vec![]);
+        assert_eq!(
+            list_of(Action::Costs, Kind::TagKeys, &Scope::Region, &key).map(|(kind, ..)| kind),
+            Some(Kind::CostTagValues)
+        );
     }
 }

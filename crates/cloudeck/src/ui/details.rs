@@ -8,7 +8,9 @@ use ratatui::{
     widgets::{Block, BorderType, Padding, Paragraph},
 };
 
-use super::{SPINNER, text, wrap};
+use cloudeck_core::cli;
+
+use super::{SPINNER, command_lines, text, wrap};
 use crate::app::{App, DetailsView};
 
 pub(super) fn render(app: &mut App, details: &mut DetailsView, frame: &mut Frame, area: Rect) {
@@ -45,7 +47,18 @@ pub(super) fn render(app: &mut App, details: &mut DetailsView, frame: &mut Frame
     frame.render_widget(block, area);
 
     let lines = if details.show_raw {
-        match &details.raw {
+        // the command the JSON comes from; a container's is a line of the list
+        let mut lines = match details.item.raw {
+            Some(_) => None,
+            None => cli::resource(details.kind, &details.scope, &details.item),
+        }
+        .and_then(|command| app.shown(&details.scope, command))
+        .map(|command| command_lines(&theme, &command, usize::from(inner.width)))
+        .unwrap_or_default();
+        if !lines.is_empty() {
+            lines.push(Line::default());
+        }
+        lines.extend(match &details.raw {
             None => vec![Line::from(Span::styled(
                 "asking the AWS CLI…",
                 Style::new().fg(theme.muted),
@@ -60,7 +73,8 @@ pub(super) fn render(app: &mut App, details: &mut DetailsView, frame: &mut Frame
                 usize::from(inner.width),
                 Style::new().fg(theme.text),
             ),
-        }
+        });
+        lines
     } else {
         match (&details.details, &details.error) {
             (_, Some(error)) => vec![Line::from(Span::styled(

@@ -411,7 +411,7 @@ pub fn expand_home(path: &str) -> PathBuf {
 }
 
 /// The key for a copy source: everything but `/` and unreserved characters percent-encoded.
-fn encode_key(key: &str) -> String {
+pub fn encode_key(key: &str) -> String {
     let mut encoded = String::with_capacity(key.len());
     for byte in key.bytes() {
         match byte {

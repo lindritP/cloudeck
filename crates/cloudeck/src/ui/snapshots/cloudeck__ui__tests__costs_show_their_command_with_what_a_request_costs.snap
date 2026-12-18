@@ -1,0 +1,18 @@
+---
+source: crates/cloudeck/src/ui/tests.rs
+expression: "draw_sized(&mut app, 120, 14)"
+---
+" ◆ cloudeck   acme-prod  ·  eu-central-1 Frankfurt  ·  1111-2222-3333                                 PROTECTED   DEMO  "
+" Services › Costs by Month                                                                                              "
+"╭ Ser╭ AWS CLI ───────────────────────────────────────────────────────────────────────────────────────────────────╮────╮"
+"│   S│                                                                                                            │    │"
+"│   S│   cloudeck uses the AWS SDK; these commands do the same with the AWS CLI.                                  │    │"
+"│ SEC│                                                                                                            │    │"
+"│   I│ › Costs by Month                                                                                           │    │"
+"│   I│   $ aws ce get-cost-and-usage --time-period Start=2025-12-01,End=2026-12-01 --granularity MONTHLY          │    │"
+"│   I│     --metrics UnblendedCost --profile acme-prod --region eu-central-1                                      │    │"
+"│   S│     Cost Explorer charges 1 cent for every request                                                         │    │"
+"│ ACC│                                                                                                            │    │"
+"│ › C╰───────────────────────────────────────────────────────────────────────────── y copies the selected command ╯    │"
+"╰────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────────────╯"
+" j/k choose  y copy  esc close                                                                                          "

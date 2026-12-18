@@ -19,4 +19,4 @@ expression: draw(&mut app)
 "│   CloudFront Distributions   2 ││                                                                                    │"
 "│ › Route 53 Hosted Zones      2 ││                                                                                    │"
 "╰────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────────────╯"
-" d details  a actions  n create record  space mark  / filter  o sort  esc back                                          "
+" d details  a actions  n create record  space mark  C CLI  / filter  o sort  esc back                                   "

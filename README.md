@@ -45,6 +45,7 @@ cloudeck reads with the AWS SDK. For a few things it calls the
 [AWS CLI v2](https://aws.amazon.com/cli/): logging in to SSO profiles (`aws sso login`), the raw JSON of a resource,
 and shells (`aws ssm start-session` and `aws ecs execute-command`, which also need the
 [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html)).
+For everything else it can show the AWS CLI command that does the same, see [below](#aws-cli-commands).
 
 ## Keys
 
@@ -57,6 +58,7 @@ and shells (`aws ssm start-session` and `aws ecs execute-command`, which also ne
 | `/` | filter the list; `esc` clears it |
 | `o` / `O` | sort by the next column / the other way round (or click a column) |
 | `y` | copy the ID |
+| `C` | what the view shows and does, as AWS CLI commands |
 | `space` / `=` | mark a resource / compare it with the selected one, side by side (`D` shows only what differs) |
 | `r` | read again; for costs a new request to Cost Explorer |
 | `esc` | back (or click a part of the path at the top) |
@@ -106,7 +108,7 @@ Long lists load 1000 at a time; the next page comes when you scroll to the end.
 | DynamoDB table | its items (`enter`, 50 per page with Scan); on an item: its attributes (`d`), delete it |
 | SQS queue | send a message (with a message group for FIFO queues), purge it |
 | SNS topic | its subscriptions (`enter`), publish a message; on a subscription: unsubscribe |
-| EKS cluster | node groups (`enter`), add it to your kubeconfig (`k`, runs `aws eks update-kubeconfig`); on a node group: change the desired size |
+| EKS cluster | node groups (`enter`), add it to your kubeconfig (`u`, runs `aws eks update-kubeconfig`); on a node group: change the desired size |
 | Load balancer | target groups (`enter`) → targets with their health (`enter`) |
 | Secrets Manager secret | show the value (`v`), copy it (`c`), change it (hidden while typed), rotate it now |
 | CloudFront distribution | invalidations (`enter`), invalidate paths (`i`) |
@@ -128,13 +130,33 @@ queue. Secret values, like SecureString parameters, are read only when you ask f
 Docker containers and their logs come from the instance through SSM Run Command (`AWS-RunShellScript`), read-only;
 each read shows up in the Run Command history with the comment `cloudeck: containers` or `cloudeck: logs`.
 
+## AWS CLI commands
+
+`C` shows what the view on screen does as AWS CLI commands, with your profile and region: the list, the details of
+the selected resource and each of its actions. `y` copies the selected one.
+
+```
+EC2 Instances
+$ aws ec2 describe-instances --profile prod --region eu-central-1
+
+stop
+$ aws ec2 stop-instances --instance-ids i-0a1b2c3d4e5f60001 --profile prod --region eu-central-1
+```
+
+The command of a change also stands in the question before it and in the action log after it. cloudeck itself works
+with the AWS SDK, so these are commands that do the same, not a recording. Where it looks something up first (the
+association of an Elastic IP, the role of a backup), the command has `<…>` in that place and says where the value
+comes from. A new value for a secret or a SecureString parameter is never shown: the command reads it from a file.
+The command for costs is shown too, but running it costs 1 cent each time.
+
 ## Safety
 
-- Everything that changes something asks first. On a **protected profile** the resource's name has to be typed.
+- Everything that changes something asks first, with the AWS CLI command that does the same. On a **protected
+  profile** the resource's name has to be typed.
 - **Read-only mode** (`--read-only`, `CLOUDECK_READ_ONLY=1` or `read_only = true`) blocks all changes and shells;
   reading, downloading and copying still work.
 - Every change is written to `~/.local/state/cloudeck/actions.log`, one JSON line each: time, profile, account,
-  region, action, resource and outcome.
+  region, action, resource, outcome and the AWS CLI command that does the same.
 
 ## Settings
 
@@ -161,8 +183,9 @@ UI, update them with `INSTA_UPDATE=always cargo test` (or `cargo insta review` w
 [cargo-insta](https://insta.rs/docs/cli/)).
 
 The code is split in two crates: `cloudeck-core` (settings, profiles, the catalogue of resource kinds, AWS access; no
-terminal) and `cloudeck` (the TUI). A new kind of resource starts in `catalog.rs` (name, aliases, columns, actions) and
-`services/` (the SDK calls). Everything that talks to AWS goes through the `Backend` trait; `DemoBackend` implements
+terminal) and `cloudeck` (the TUI). A new kind of resource starts in `catalog.rs` (name, aliases, columns, actions),
+`services/` (the SDK calls) and `cli.rs` (the AWS CLI commands; `python3 scripts/check-cli.py` gives them to the AWS
+CLI to see that it takes them, without reaching AWS). Everything that talks to AWS goes through the `Backend` trait; `DemoBackend` implements
 it with made-up data for `--demo` and the tests. The app is a state machine: `App::update` takes a message and
 returns effects, which the runtime carries out, so it is tested without AWS or a terminal.
 

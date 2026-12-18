@@ -19,4 +19,4 @@ expression: draw(&mut app)
 "│   IAM Users                  3 ││                                                                                    │"
 "│ › IAM Roles                  4 ││                                                                                    │"
 "╰────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────────────╯"
-" d details  a actions  v show document  space mark  / filter  o sort  esc back                                          "
+" d details  a actions  v show document  space mark  C CLI  / filter  o sort  esc back                                   "

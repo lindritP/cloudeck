@@ -15,6 +15,15 @@ echo "--- stats"
 docker stats --no-stream --no-trunc --format json
 "#;
 
+/// What the SSM command history says about the two scripts.
+pub const CONTAINERS_COMMENT: &str = "cloudeck: containers";
+pub const LOGS_COMMENT: &str = "cloudeck: logs";
+
+/// How many seconds a script may run on the instance before SSM ends it.
+pub const SCRIPT_SECONDS: u64 = 50;
+/// How many seconds SSM waits for the instance to take the command.
+pub const DELIVERY_SECONDS: i32 = 60;
+
 /// SSM returns at most 24,000 characters of output. Logs are cut at the start, so the newest lines stay.
 const LOG_BYTES: u32 = 20_000;
 

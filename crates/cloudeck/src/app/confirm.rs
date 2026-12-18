@@ -3,7 +3,7 @@
 use cloudeck_core::guard::Confirmation;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-use super::Pending;
+use super::{Pending, Shown};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
@@ -17,6 +17,8 @@ pub struct Confirm {
     pub title: String,
     /// What exactly will happen.
     pub lines: Vec<String>,
+    /// The same as an AWS CLI command.
+    pub command: Option<Shown>,
     pub confirmation: Confirmation,
     /// What the user typed so far, for [`Confirmation::TypeName`].
     pub input: String,
@@ -27,12 +29,14 @@ impl Confirm {
     pub fn new(
         title: &str,
         lines: Vec<String>,
+        command: Option<Shown>,
         confirmation: Confirmation,
         pending: Pending,
     ) -> Self {
         Self {
             title: title.to_owned(),
             lines,
+            command,
             confirmation,
             input: String::new(),
             pending,
@@ -92,7 +96,7 @@ mod tests {
             inputs: vec![],
             view: 1,
         };
-        Confirm::new("Stop", vec![], confirmation, pending)
+        Confirm::new("Stop", vec![], None, confirmation, pending)
     }
 
     #[test]

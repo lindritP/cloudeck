@@ -24,7 +24,7 @@ type Result<T> = std::result::Result<T, BackendError>;
 /// Cost Explorer updates its data a few times a day.
 pub const MAX_AGE: SignedDuration = SignedDuration::from_hours(6);
 
-const METRIC: &str = "UnblendedCost";
+pub const METRIC: &str = "UnblendedCost";
 /// The longest bar, in characters.
 const BAR: f64 = 32.0;
 
@@ -200,29 +200,31 @@ pub async fn list(
     Ok(Page { items, next: None })
 }
 
-async fn fetch(
-    client: &Client,
-    kind: Kind,
-    scope: &Scope,
-    today: Date,
-    errors: &Errors,
-) -> Result<Costs> {
+/// What a cost list asks of Cost Explorer; the months come one by one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Query {
+    /// The first day, `2026-10-01`.
+    pub start: String,
+    /// The day after the last one.
+    pub end: String,
+    pub group: Option<Group>,
+    /// Only what carries this tag: its key and value.
+    pub tag: Option<(String, String)>,
+}
+
+/// What the costs of a [`Query`] are split by.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Group {
+    Service,
+    /// The values of a cost allocation tag.
+    Tag(String),
+}
+
+/// The request behind the list of `kind` in `scope`.
+pub fn query(kind: Kind, scope: &Scope, today: Date) -> Result<Query> {
     let tomorrow = today
         .tomorrow()
         .map_err(|error| BackendError::Other(error.to_string()))?;
-    let date = |date: Date| date.strftime("%Y-%m-%d").to_string();
-    // the costs of one tag value
-    let filter = match scope {
-        Scope::Tag {
-            key,
-            value: Some(value),
-        } => Some(
-            Expression::builder()
-                .tags(TagValues::builder().key(key).values(value).build())
-                .build(),
-        ),
-        _ => None,
-    };
     let (start, end, group) = match (kind, scope) {
         (Kind::CostMonths, _) => (today.first_of_month() - 11.months(), tomorrow, None),
         (Kind::CostServices, scope) => {
@@ -230,22 +232,55 @@ async fn fetch(
             (
                 month - 1.month(),
                 (month + 1.month()).min(tomorrow),
-                Some(("SERVICE".to_owned(), GroupDefinitionType::Dimension)),
+                Some(Group::Service),
             )
         }
-        (Kind::CostTagValues, Scope::CostTag(key)) => {
-            let month = today.first_of_month();
-            (
-                month - 1.month(),
-                tomorrow,
-                Some((key.clone(), GroupDefinitionType::Tag)),
-            )
-        }
+        (Kind::CostTagValues, Scope::CostTag(key)) => (
+            today.first_of_month() - 1.month(),
+            tomorrow,
+            Some(Group::Tag(key.clone())),
+        ),
         _ => return Err(BackendError::Other(format!("{kind:?} is no cost list"))),
     };
+    let date = |date: Date| date.strftime("%Y-%m-%d").to_string();
+    Ok(Query {
+        start: date(start),
+        end: date(end),
+        group,
+        // the costs of one tag value
+        tag: match scope {
+            Scope::Tag {
+                key,
+                value: Some(value),
+            } => Some((key.clone(), value.clone())),
+            _ => None,
+        },
+    })
+}
+
+async fn fetch(
+    client: &Client,
+    kind: Kind,
+    scope: &Scope,
+    today: Date,
+    errors: &Errors,
+) -> Result<Costs> {
+    let query = query(kind, scope, today)?;
+    let filter = query.tag.as_ref().map(|(key, value)| {
+        Expression::builder()
+            .tags(TagValues::builder().key(key).values(value).build())
+            .build()
+    });
+    let group = query.group.as_ref().map(|group| {
+        let (key, kind) = match group {
+            Group::Service => ("SERVICE", GroupDefinitionType::Dimension),
+            Group::Tag(key) => (key.as_str(), GroupDefinitionType::Tag),
+        };
+        GroupDefinition::builder().key(key).r#type(kind).build()
+    });
     let period = DateInterval::builder()
-        .start(date(start))
-        .end(date(end))
+        .start(&query.start)
+        .end(&query.end)
         .build()
         .map_err(|error| BackendError::Other(error.to_string()))?;
     let mut costs = Costs {
@@ -260,14 +295,7 @@ async fn fetch(
             .time_period(period.clone())
             .granularity(Granularity::Monthly)
             .metrics(METRIC)
-            .set_group_by(group.as_ref().map(|(key, kind)| {
-                vec![
-                    GroupDefinition::builder()
-                        .key(key)
-                        .r#type(kind.clone())
-                        .build(),
-                ]
-            }))
+            .set_group_by(group.clone().map(|group| vec![group]))
             .set_filter(filter.clone())
             .set_next_page_token(token)
             .send()
@@ -668,6 +696,40 @@ mod tests {
             cache_name("p", Kind::S3Buckets, &Scope::Region, today),
             None
         );
+    }
+
+    #[test]
+    fn queries_cover_a_month_and_the_one_before() {
+        let today = "2026-11-30".parse().unwrap();
+        let months = query(Kind::CostMonths, &Scope::Region, today).unwrap();
+        assert_eq!(
+            (months.start.as_str(), months.end.as_str(), &months.group),
+            ("2025-12-01", "2026-12-01", &None)
+        );
+        let september = Scope::Month("2026-09".into());
+        let services = query(Kind::CostServices, &september, today).unwrap();
+        assert_eq!(
+            (services.start.as_str(), services.end.as_str()),
+            ("2026-08-01", "2026-10-01")
+        );
+        assert_eq!(services.group, Some(Group::Service));
+        let tag = Scope::Tag {
+            key: "Project".into(),
+            value: Some("shop".into()),
+        };
+        assert_eq!(
+            query(Kind::CostServices, &tag, today).unwrap().tag,
+            Some(("Project".into(), "shop".into()))
+        );
+        let values = query(
+            Kind::CostTagValues,
+            &Scope::CostTag("Project".into()),
+            today,
+        )
+        .unwrap();
+        assert_eq!(values.group, Some(Group::Tag("Project".into())));
+        assert_eq!(values.start, "2026-10-01");
+        assert!(query(Kind::S3Buckets, &Scope::Region, today).is_err());
     }
 
     #[test]

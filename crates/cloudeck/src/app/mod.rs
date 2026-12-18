@@ -6,6 +6,7 @@
 
 mod actions;
 mod command;
+mod commands;
 mod compare;
 mod confirm;
 mod logs;
@@ -27,6 +28,7 @@ use ratatui::layout::{Position, Rect};
 pub use self::{
     actions::{ActionMenu, Form, Pending},
     command::CommandLine,
+    commands::{Commands, Shown},
     compare::{CompareView, Marked, Row as CompareRow, rows as compare_rows},
     confirm::Confirm,
     logs::LogsView,
@@ -218,6 +220,8 @@ pub enum Overlay {
     Confirm(Confirm),
     /// What an action returned, e.g. the response of a Lambda function.
     Output(Output),
+    /// What the view shows and does, as AWS CLI commands.
+    Commands(Commands),
 }
 
 #[derive(Debug)]
@@ -544,6 +548,7 @@ impl App {
         match key.code {
             KeyCode::Char('?') => self.overlay = Some(Overlay::Help(0)),
             KeyCode::Char(':') => self.overlay = Some(Overlay::Command(CommandLine::default())),
+            KeyCode::Char('C') => return Some(self.open_commands()),
             KeyCode::Char('P') => self.overlay = Some(Overlay::Profiles(self.profile_picker())),
             KeyCode::Char('R') => self.overlay = Some(Overlay::Regions(self.region_picker())),
             KeyCode::Char('L') => {
@@ -622,6 +627,7 @@ impl App {
                 self.overlay = Some(Overlay::Output(output));
                 vec![]
             }
+            Overlay::Commands(commands) => self.on_commands_key(commands, key),
             Overlay::Actions(menu) => self.on_menu_key(menu, key),
             Overlay::Form(form) => self.on_form_key(form, key),
             Overlay::Confirm(mut confirm) => match confirm.on_key(key) {
@@ -675,6 +681,10 @@ impl App {
                 self.on_picker_outcome(Overlay::Regions(picker), outcome)
             }
             Some(Overlay::Actions(menu)) => self.on_menu_mouse(menu, mouse),
+            Some(Overlay::Commands(commands)) => {
+                let outside = !self.areas.overlay.contains(position);
+                self.on_commands_mouse(commands, mouse, outside)
+            }
             Some(overlay) => {
                 if !(click && !self.areas.overlay.contains(position)) {
                     self.overlay = Some(overlay);

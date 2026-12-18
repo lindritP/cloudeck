@@ -3,8 +3,8 @@
 use cloudeck_core::{
     audit,
     backend::BackendError,
-    catalog, guard, host,
-    model::{LogSource, Outcome, Shell},
+    catalog, guard,
+    model::Outcome,
     resource::{Action, ActionSpec, Effect as Carry, Item, Kind, Scope},
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
@@ -201,86 +201,6 @@ impl App {
                 self.notify(NoticeKind::Info, format!("Copied {id}"));
                 vec![Effect::Copy(id)]
             }
-            (Carry::View, Action::Containers) => {
-                let title = format!("{} › Containers", item.name);
-                self.open_list(
-                    Kind::Ec2Containers,
-                    Scope::Instance(item.id.clone()),
-                    Some(title),
-                )
-            }
-            (Carry::View, Action::ContainerLogs) => {
-                let Scope::Instance(instance) = &pending.scope else {
-                    return vec![];
-                };
-                let source = LogSource::Container {
-                    instance: instance.clone(),
-                    container: item.id.clone(),
-                };
-                let id = self.new_view_id();
-                let logs = LogsView::new(id, source, item.name.clone());
-                self.push(View::Logs(logs))
-            }
-            (Carry::View, Action::Events) => {
-                // e.g. a function or a task knows where its logs are
-                let source = item.logs.clone().unwrap_or_else(|| match &pending.scope {
-                    Scope::LogGroup(group) => LogSource::CloudWatch {
-                        group: group.clone(),
-                        stream: Some(item.id.clone()),
-                    },
-                    _ => LogSource::CloudWatch {
-                        group: item.id.clone(),
-                        stream: None,
-                    },
-                });
-                let id = self.new_view_id();
-                let logs = LogsView::new(id, source, item.name.clone());
-                self.push(View::Logs(logs))
-            }
-            (Carry::View, Action::Costs) => {
-                // a key: costs per value; a value: costs per service of what carries it
-                let (kind, scope, title) = match (pending.kind, &pending.scope) {
-                    (Kind::TagKeys, _) => (
-                        Kind::CostTagValues,
-                        Scope::CostTag(item.id.clone()),
-                        format!("costs of {}", item.id),
-                    ),
-                    (Kind::TagValues, Scope::TagKey(key)) => (
-                        Kind::CostServices,
-                        Scope::Tag {
-                            key: key.clone(),
-                            value: Some(item.id.clone()),
-                        },
-                        format!("costs of {key}={}", item.id),
-                    ),
-                    (
-                        Kind::TaggedResources,
-                        Scope::Tag {
-                            key,
-                            value: Some(value),
-                        },
-                    ) => (
-                        Kind::CostServices,
-                        pending.scope.clone(),
-                        format!("costs of {key}={value}"),
-                    ),
-                    (Kind::TaggedResources, Scope::Tag { key, value: None }) => (
-                        Kind::CostTagValues,
-                        Scope::CostTag(key.clone()),
-                        format!("costs of {key}"),
-                    ),
-                    _ => return vec![],
-                };
-                self.open_list(kind, scope, Some(title))
-            }
-            (Carry::View, Action::AccessKeys) => {
-                let title = format!("{} › Access Keys", item.name);
-                self.open_list(
-                    Kind::IamAccessKeys,
-                    Scope::IamUser(item.id.clone()),
-                    Some(title),
-                )
-            }
             (Carry::View, Action::LiveTail) => {
                 let Some(target) = self.connected_target() else {
                     return vec![];
@@ -315,11 +235,21 @@ impl App {
                 }
             }
             (Carry::View, action) => {
-                self.notify(
-                    NoticeKind::Error,
-                    format!("{action:?} does not open a view"),
-                );
-                vec![]
+                if let Some(source) = catalog::logs_of(action, &pending.scope, item) {
+                    let id = self.new_view_id();
+                    let logs = LogsView::new(id, source, item.name.clone());
+                    return self.push(View::Logs(logs));
+                }
+                match catalog::list_of(action, pending.kind, &pending.scope, item) {
+                    Some((kind, scope, title)) => self.open_list(kind, scope, Some(title)),
+                    None => {
+                        self.notify(
+                            NoticeKind::Error,
+                            format!("{action:?} does not open a view"),
+                        );
+                        vec![]
+                    }
+                }
             }
         }
     }
@@ -332,25 +262,12 @@ impl App {
         let Some(target) = self.connected_target() else {
             return vec![];
         };
-        let shell = match (&pending.item.shell, action, &pending.scope) {
-            (Some(shell), ..) => shell.clone(),
-            (None, Action::ContainerShell, Scope::Instance(instance)) => {
-                if !host::is_safe_name(&pending.item.id) {
-                    self.notify(
-                        NoticeKind::Error,
-                        format!("Unexpected container name {:?}", pending.item.id),
-                    );
-                    return vec![];
-                }
-                Shell::Instance {
-                    id: instance.clone(),
-                    command: Some(format!("sudo docker exec -it {} sh", pending.item.id)),
-                }
-            }
-            _ => Shell::Instance {
-                id: pending.item.id.clone(),
-                command: None,
-            },
+        let Some(shell) = catalog::shell_of(action, &pending.scope, &pending.item) else {
+            self.notify(
+                NoticeKind::Error,
+                format!("Unexpected container name {:?}", pending.item.id),
+            );
+            return vec![];
         };
         vec![Effect::Shell { target, shell }]
     }
@@ -390,9 +307,11 @@ impl App {
             Ok(confirmation) => {
                 let lines = describe(&pending);
                 let title = capitalize(pending.spec.label);
+                let command = self.command_of(&pending);
                 self.overlay = Some(Overlay::Confirm(Confirm::new(
                     &title,
                     lines,
+                    command,
                     confirmation,
                     pending,
                 )));
@@ -438,7 +357,7 @@ impl App {
             let entry = audit::Entry::now(
                 &session.profile,
                 self.identity().map(|identity| identity.account.as_str()),
-                cloudeck_core::catalog::region_of(&pending.scope, &session.region),
+                catalog::region_of(&pending.scope, &session.region),
                 &pending.spec.label.replace(' ', "-"),
                 &format!(
                     "{} {} {}",
@@ -446,7 +365,8 @@ impl App {
                     info.title.to_lowercase(),
                     pending.item.id
                 ),
-            );
+            )
+            .command(self.command_of(&pending).map(|command| command.line));
             effects.push(Effect::Record(match &result {
                 Ok(outcome) => entry.succeeded_with(&outcome.message),
                 Err(error) => entry.failed(error),
@@ -498,8 +418,13 @@ fn describe(pending: &Pending) -> Vec<String> {
         lines.push(format!("ID {}", pending.item.id));
     }
     for (field, value) in pending.spec.fields.iter().zip(&pending.inputs) {
-        if !value.trim().is_empty() {
-            lines.push(format!("{}: {}", field.label, value.trim()));
+        let value = value.trim();
+        if field.secret && !value.is_empty() {
+            // typed hidden, so not shown here either
+            let dots = "•".repeat(value.chars().count());
+            lines.push(format!("{}: {dots}", field.label));
+        } else if !value.is_empty() {
+            lines.push(format!("{}: {value}", field.label));
         }
     }
     if pending.spec.risk == Some(guard::Risk::Destructive) {

@@ -8,8 +8,9 @@ Formerly awsdeck (renamed after v0.6); the local checkout may still be in a fold
 
 A terminal UI for AWS in the style of k9s, in Rust with Ratatui. It works in any account without configuration: a list
 of services, `:` jumps to a list, `enter` drills down, `d` shows details (`J` the raw JSON from the AWS CLI), `a`
-opens the actions of a resource. What sets it apart from claws, taws and a9s: tag views across services,
-safety for production (protected profiles, typed names, read-only mode, action log), speed and looks.
+opens the actions of a resource, `C` shows the view as AWS CLI commands. What sets it apart from claws, taws and
+a9s: tag views across services, safety for production (protected profiles, typed names, read-only mode, action
+log), speed and looks.
 
 The plan, the decisions behind it and the phases are in [docs/PLAN.md](docs/PLAN.md); keep it up to date. The README
 describes what works for users.
@@ -57,6 +58,9 @@ cargo run -- --demo          # made-up data, no AWS account needed
   - Pass `-D warnings` to clippy as above, never through `RUSTFLAGS`: changing `RUSTFLAGS` rebuilds everything.
   - Dev-dependencies must not enable extra features on crates the build also uses (e.g. tokio's `test-util`):
     that builds the whole SDK a second time.
+  - Build and test the whole workspace and pick tests by name (`cargo test --workspace cli::`), never one crate
+    (`-p cloudeck-core`): alone, the core resolves fewer features of crates the SDK builds on (mio, time, …), which
+    builds the whole SDK a second time as well.
   - Cargo keeps old builds after dependency changes; check `du -sh target` and run `cargo clean` when it grows
     past ~6 GB.
 - CI (`.github/workflows/ci.yml`) runs lint and tests on Linux for pushes, macOS only weekly and for `v*` tags, and
@@ -68,8 +72,9 @@ Two crates:
 
 - `crates/cloudeck-core`: no terminal. Settings (`config.rs`), AWS profiles (`profiles.rs`), confirmation rules
   (`guard.rs`), action log (`audit.rs`), the resource model (`resource.rs`: `Kind`, `Scope`, `Item`, `Cell`,
-  `Action`, `ActionSpec`), the catalogue of kinds (`catalog.rs`: titles, aliases, columns, actions, raw JSON
-  command), one module per service in `services/`, and the `Backend` trait with `AwsBackend` and `DemoBackend`.
+  `Action`, `ActionSpec`), the catalogue of kinds (`catalog.rs`: titles, aliases, columns, actions, where an action
+  leads), the AWS CLI command for every list, resource and action (`cli.rs`), one module per service in `services/`,
+  and the `Backend` trait with `AwsBackend` and `DemoBackend`.
 - `crates/cloudeck`: the TUI. `logo.rs` is the logo; after changing it, redraw the README's SVGs with
   `python3 scripts/logo-svg.py crates/cloudeck/src/logo.rs docs`. `app/` is a state machine: `App::update(Msg) -> Vec<Effect>` waits for nothing and draws
   nothing; `runtime.rs` carries out the effects (AWS calls as tokio tasks, programs that get the terminal, clipboard,
@@ -79,19 +84,29 @@ Two crates:
 ### Adding a kind of resource
 
 1. `resource.rs`: a `Kind` variant, a `Scope` variant if it lives below another resource, `Action` variants.
-2. `catalog.rs`: a `KindInfo` (service, title, aliases, columns, `top_level`, `refresh_secs`, `enter`, `paid`), its
-   actions in `actions()` (with `Risk` for anything that changes AWS) and its AWS CLI call in `raw_command()`.
-3. `services/<service>.rs`: list (one page, `Page.next` for the token), describe, act. Errors go through
+2. `catalog.rs`: a `KindInfo` (service, title, aliases, columns, `top_level`, `refresh_secs`, `enter`, `paid`) and
+   its actions in `actions()` (with `Risk` for anything that changes AWS); an action that opens another list says
+   which in `list_of()`.
+3. `cli.rs`: the AWS CLI commands in `list()`, `resource()` and `action()`; tests there ask for one for every list
+   and every action that reaches AWS.
+4. `services/<service>.rs`: list (one page, `Page.next` for the token), describe, act. Errors go through
    `errors::Errors::sdk`. Add the SDK crate to both `Cargo.toml` files.
-4. `backend/aws.rs` and `backend/demo.rs`: dispatch, and made-up data for the demo; the test
+5. `backend/aws.rs` and `backend/demo.rs`: dispatch, and made-up data for the demo; the test
    `every_list_of_the_catalogue_has_items_and_matching_columns` checks every top-level kind.
-5. Tests: app behaviour in `app/tests.rs`, a snapshot in `ui/tests.rs`.
-6. Try it against the real account with the `readonly` profile, reading only.
+6. Tests: app behaviour in `app/tests.rs`, a snapshot in `ui/tests.rs`. `python3 scripts/check-cli.py` gives every
+   command of the demo to the AWS CLI, which checks the arguments; nothing reaches AWS (made-up credentials, an
+   endpoint nobody listens on).
+7. Try it against the real account with the `readonly` profile, reading only.
 
 ### Rules the code relies on
 
 - Everything that changes AWS has a `Risk`: it asks first (`guard::confirmation`), is blocked in read-only mode and
   is written to the action log.
+- The commands of `cli.rs` are what `C`, the confirmation and the action log show, and what the raw JSON, the shells
+  and the kubeconfig run. What cloudeck looks up before it acts is a `<…>` placeholder with a note; the value of a
+  secret field (`Field::secret`) never appears in a command, a confirmation or the log.
+- The key of an action must not be one a view takes first (`j`, `k`, `d`, `a`, `C`, …): the test
+  `the_key_of_an_action_does_what_the_menu_does` presses every one.
 - Live Tail sessions end whenever their view goes: views leave the stack only through `App::truncate_views`, which
   returns `Effect::StopTail` for them.
 - SSM scripts (`host.rs`) must not contain double curly braces: SSM takes them for parameters.

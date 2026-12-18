@@ -1,0 +1,20 @@
+---
+source: crates/cloudeck/src/ui/tests.rs
+expression: "draw_sized(&mut app, 100, 16)"
+---
+" ◆ cloudeck   acme-prod  ·  eu-central-1 Frankfurt  ·  1111-2222-3333             PROTECTED   DEMO  "
+" Services › EC2 Security Groups                                                                     "
+"╭ Se╭ AWS CLI ─────────────────────────────────────────────────────────────────────────────────╮───╮"
+"│   │                                                                                          │   │"
+"│   │   details of shop-web                                                                    │   │"
+"│   │   $ aws ec2 describe-security-groups --group-ids sg-0web00000000001 --profile acme-prod  │   │"
+"│   │     --region eu-central-1                                                                │   │"
+"│   │                                                                                          │   │"
+"│   │ › add rule                                                                               │   │"
+"│ NE│   $ aws ec2 authorize-security-group-ingress --group-id sg-0web00000000001               │   │"
+"│   │     --ip-permissions                                                                     │   │"
+"│   │     '[{"FromPort":443,"IpProtocol":"tcp","IpRanges":[{"CidrIp":"0.0.0.0/0"}],"ToPort":44 │   │"
+"│   │     3}]' --profile acme-prod --region eu-central-1                                       │   │"
+"│ › ╰─────────────────────────────────────────────────────────── y copies the selected command ╯   │"
+"╰────────────────────────────────╯╰────────────────────────────────────────────────────────────────╯"
+" j/k choose  y copy  esc close                                                                      "

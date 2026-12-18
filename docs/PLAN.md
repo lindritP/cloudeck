@@ -12,6 +12,7 @@ Re-planned on 2026-11-30: cloudeck is a general resource browser in the style of
 | Start page | A side bar of the services in groups with the number of resources, the first page of the selected one beside it |
 | Navigation | `:` command line with suggestions and aliases, `/` filter, `enter` drills down (breadcrumbs), `d` details (structured, `J` for the raw AWS JSON), `o`/`O` sort, `space` + `=` compare two resources |
 | Actions | Full set; `a` opens the menu of a resource, frequent ones have their own key. Dangerous ones need confirmation, the resource name typed on protected profiles |
+| AWS CLI | `C` shows what a view does as AWS CLI commands; the command of a change is in its confirmation and in the action log |
 | Large accounts | Pages of up to 1000 items, the next page loads when the list is scrolled to its end |
 | Paid APIs | Cost Explorer only on request and cached on disk; Live Tail with a note on its price |
 | Accounts | One profile and one region at a time; switch with `P` / `R`; SSO login from inside the tool |
@@ -47,7 +48,8 @@ Re-planned on 2026-11-30: cloudeck is a general resource browser in the style of
 ```
 crates/cloudeck-core/     no terminal: settings, profiles, AWS access, the resource catalogue
   resource.rs            what every list shows: items with cells, details, actions, where Enter leads
-  catalog.rs             the kinds of resources: names, aliases, columns
+  catalog.rs             the kinds of resources: names, aliases, columns, actions
+  cli.rs                 the AWS CLI command for every list, resource and action
   services/              one module per AWS service: SDK calls → items, details, actions
   backend/               trait Backend → AwsBackend | DemoBackend (made-up data for --demo and tests)
 crates/cloudeck/          the TUI
@@ -74,6 +76,7 @@ crates/cloudeck/          the TUI
 | 0.6 | Tag views with costs per tag, compare, polish and speed | done; nothing was measured slow, so speed waits for a case |
 | 1.0 | README with GIF, Homebrew | done: `brew install cloudeck` works from the tap in this repository |
 | 1.1 | Focus border; DynamoDB, SQS, SNS, EKS, load balancers, Secrets Manager, CloudFront | done |
+| 1.2 | AWS CLI commands for everything cloudeck does (`C`, confirmation, action log); VPC; the rest of EC2 | the commands are done; VPC and the rest of EC2 are next |
 
 ## Decisions of 0.5
 
@@ -158,6 +161,37 @@ crates/cloudeck/          the TUI
 - **The kubeconfig** is written by `aws eks update-kubeconfig`, so it looks exactly as the AWS CLI would write it; it
   changes a local file, nothing in AWS, so it needs no confirmation.
 - **CloudFront** is global: its client always goes to us-east-1, like Cost Explorer.
+
+## Decisions of 1.2
+
+- **AWS CLI commands** (asked for by the owner): `C` shows what the view on screen does as AWS CLI commands, with
+  the profile and the region: the list, the details of the selected resource and each of its actions; `y` copies
+  one. The command of a change also stands in its confirmation and in the action log. All commands are in `cli.rs`
+  of the core. The raw JSON, the shells and the kubeconfig run them; everything else cloudeck does with the SDK, so
+  there the commands are equivalents, not recordings.
+- **What cloudeck looks up is not made up**: where it finds a value first or invents one (the association of an
+  Elastic IP, the role of a backup, the sizes of a node group, the default version of a policy, the ARN of a log
+  group, the deduplication ID of a FIFO message), the command has a `<…>` placeholder there and a note that says
+  where the value comes from. Paging is left to the CLI.
+- **Secrets**: the new value of a SecureString parameter or a secret never appears in the window, the confirmation
+  or the log. The command reads it from `file://<file with the new value>`: that keeps it out of the shell's
+  history, and the line fails when pasted unchanged instead of storing the placeholder. The confirmation shows dots
+  for it (it used to show the value).
+- **Costs**: the Cost Explorer command is shown with a note that every run costs 1 cent; cloudeck still has no raw
+  JSON for costs.
+- **Checked against the AWS CLI**: tests in `cli.rs` ask for a command for every list and for every action that
+  reaches AWS. `scripts/check-cli.py` gives every command of the demo to the AWS CLI, with made-up credentials and
+  an endpoint nobody listens on, to see that it takes the arguments.
+- **`u` adds an EKS cluster to the kubeconfig**: `k` never arrived there, as lists take it for "up". A test now
+  presses the key of every action and compares the result with the action menu.
+- **VPC** (the owner's choice for 1.2, together with the rest of EC2; no new SDK crate): VPCs → subnets → network
+  interfaces, route tables → routes, internet gateways, NAT gateways, endpoints, network ACLs → rules, network
+  interfaces and peering connections, all read-only. The other lists of a VPC open from its actions, scoped to it,
+  as do its instances and security groups. A subnet is public, private or isolated by the default route of its route
+  table (to an internet gateway, to a NAT gateway, or none). A new side bar group "VPC" holds them together with the
+  security groups and Elastic IPs; "Network" keeps the load balancers, CloudFront and Route 53.
+- **The rest of EC2**: the account's own snapshots (Storage & Data), AMIs, key pairs and launch templates (Compute).
+- **Candidates for 1.3**: CloudFormation, ACM, KMS, CloudWatch alarms, EFS.
 
 ## Testing
 
